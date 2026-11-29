@@ -91,6 +91,12 @@ func testSCCFinding() SCCFinding {
 			{Key: "ExceptionInstructions", Value: "Add the mark"},
 			{Key: "Recommendation", Value: "Restrict access"},
 		},
+		Details: []SCCDetail{
+			{Key: "cli_remediation", Items: []string{
+				"`gcloud storage buckets remove-iam-policy-binding gs://acme-artifacts --member=allUsers`",
+			}, More: 2},
+			{Key: "compliance_standards", YAML: "cis:\n- ids:\n  - \"5.1\"\n  version: \"1.3\"", Fence: "```"},
+		},
 		Marks: []SCCKV{
 			{Key: "scm-repository-name", Value: "infra-prod"},
 			{Key: "scm-repository-org", Value: "acme"},

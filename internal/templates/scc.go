@@ -12,6 +12,25 @@ type SCCKV struct {
 	Value string
 }
 
+// SCCDetail is one detector property too structured for a table cell. The
+// source picks its form from the value's JSON shape alone (never its key),
+// so a detector that emits something new still renders legibly. Exactly one
+// of Items and YAML is set.
+type SCCDetail struct {
+	Key string
+	// Items is a list of scalars, one per line, each already markdown (a code
+	// span, so a command copies cleanly).
+	Items []string
+	// More counts the items dropped past the cap.
+	More int
+	// YAML is a nested value (an object, or a list holding one) rendered as
+	// YAML for a fenced block.
+	YAML string
+	// Fence is the code fence around YAML: longer than any backtick run
+	// inside it, so a value cannot close the block early.
+	Fence string
+}
+
 // SCCCompliance is one standard a finding breaches.
 type SCCCompliance struct {
 	Standard string
@@ -55,8 +74,11 @@ type SCCFinding struct {
 	MitreTechniques []string
 	// Compliances are the standards breached.
 	Compliances []SCCCompliance
-	// Properties are the detector's own facts, sorted by key.
+	// Properties are the detector's own scalar facts, sorted by key.
 	Properties []SCCKV
+	// Details are the detector's structured facts (lists and nested
+	// objects), sorted by key, rendered below the Properties table.
+	Details []SCCDetail
 	// Marks are the operator's security marks, sorted by key. They are how a
 	// human annotates a resource, and one of them may be the label that
 	// failed to resolve a repository.

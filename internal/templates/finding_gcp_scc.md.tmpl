@@ -63,14 +63,32 @@ Tactic: `{{ .MitreTactic }}`
 - **{{ .Standard }}{{ if .Version }} {{ .Version }}{{ end }}**: {{ join .IDs ", " }}
 {{- end }}
 {{- end }}
-{{- with .Properties }}
+{{- if or .Properties .Details }}
 
 ### Detector properties
+{{- with .Properties }}
 
 | Property | Value |
 | --- | --- |
 {{- range . }}
 | `{{ .Key }}` | {{ .Value }} |
+{{- end }}
+{{- end }}
+{{- range .Details }}
+
+**`{{ .Key }}`**
+{{ if .YAML }}
+{{ .Fence }}yaml
+{{ .YAML }}
+{{ .Fence }}
+{{- else }}
+{{- range .Items }}
+- {{ . }}
+{{- end }}
+{{- if .More }}
+- … and {{ .More }} more
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- with .Marks }}

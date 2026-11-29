@@ -41,6 +41,20 @@ Tactic: `IMPACT`. Techniques: `T1485`, `T1486`
 | `ExceptionInstructions` | Add the mark |
 | `Recommendation` | Restrict access |
 
+**`cli_remediation`**
+
+- `gcloud storage buckets remove-iam-policy-binding gs://acme-artifacts --member=allUsers`
+- … and 2 more
+
+**`compliance_standards`**
+
+```yaml
+cis:
+- ids:
+  - "5.1"
+  version: "1.3"
+```
+
 ### Security marks
 
 | Mark | Value |

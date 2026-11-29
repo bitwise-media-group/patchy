@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.16.1](https://github.com/bitwise-media-group/patchy/compare/v0.16.0...v0.16.1) (2026-11-29)
+
+
+### Features
+
+* **finding:** recheck findings handed off without a repository ([a59c7ca](https://github.com/bitwise-media-group/patchy/commit/a59c7ca76fd59ee796343827707ac511968f197a))
+* **mirror:** verify upstream attestations with attestationType ([1545e5e](https://github.com/bitwise-media-group/patchy/commit/1545e5ea61b456faa04b54f7d24b4cd27bd2d6b4))
+
+
+### Bug Fixes
+
+* **deps:** update aws-sdk-go-v2 monorepo ([#739](https://github.com/bitwise-media-group/patchy/issues/739)) ([6474a2c](https://github.com/bitwise-media-group/patchy/commit/6474a2cad77747cfd4ce81de16044ca64a65caa3))
+* **deps:** update kubernetes monorepo to v0.37.3 ([#740](https://github.com/bitwise-media-group/patchy/issues/740)) ([0af16e0](https://github.com/bitwise-media-group/patchy/commit/0af16e05578b92dd229c8a273752d37c20b910d7))
+* **deps:** update module cloud.google.com/go/storage to v1.71.1 ([#745](https://github.com/bitwise-media-group/patchy/issues/745)) ([f104b30](https://github.com/bitwise-media-group/patchy/commit/f104b30e98dd271dd54cbf63f2f268620a8683b2))
+* **deps:** update module github.com/aws/smithy-go to v1.28.10 ([#731](https://github.com/bitwise-media-group/patchy/issues/731)) ([69146d6](https://github.com/bitwise-media-group/patchy/commit/69146d6fb35cac0d38934b95bf1391ba4d7c1594))
+* **deps:** update module google.golang.org/api to v0.317.0 ([#734](https://github.com/bitwise-media-group/patchy/issues/734)) ([79ec0c0](https://github.com/bitwise-media-group/patchy/commit/79ec0c0bfff38031073c47e57dc9c85cab7f1f5b))
+* **deps:** update sigstore/cosign-installer action to v4.1.4 ([#733](https://github.com/bitwise-media-group/patchy/issues/733)) ([d536f46](https://github.com/bitwise-media-group/patchy/commit/d536f4687846377910c872de704459859266f6a5))
+* **scc:** render structured detector properties as lists and YAML ([d2a91f6](https://github.com/bitwise-media-group/patchy/commit/d2a91f659c2541ae2b11679526dd3cfbcf23d5c5))
+* **ui:** render GFM tables and thematic breaks in finding markdown ([f68e769](https://github.com/bitwise-media-group/patchy/commit/f68e769b4d0a6bdc5ffc2172ddb073b474d2205d))
+
 ## [0.16.0](https://github.com/bitwise-media-group/patchy/compare/v0.15.0...v0.16.0) (2026-11-27)
 
 

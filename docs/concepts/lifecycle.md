@@ -15,19 +15,19 @@ real phase. Remediation runs in priority order with a limit on how many run at o
 a slot. The colours match the status page: amber needs a person, red has failed, and soil marks a new finding or one
 closed without a change.
 
-| Phase                                                        | Meaning                                                                                                       |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| <span class="pt-pill pt-pill--soil">Opened</span>            | Ingested from the first alert; accumulating, awaiting enhancement                                             |
-| <span class="pt-pill pt-pill--seedling">Enhanced</span>      | The enhancer chain ran; ownership and infrastructure context recorded                                         |
-| <span class="pt-pill pt-pill--seedling">Investigating</span> | An `Investigation` child exists (creating the child is the lease); the analysis Job runs                      |
-| <span class="pt-pill pt-pill--amber">AwaitingApproval</span> | Verdict is `remediate` but below the confidence threshold, held for a breaking change, or a leaked secret     |
-| <span class="pt-pill pt-pill--seedling">Queued</span>        | Admitted to the remediation queue; waiting for a priority-ordered slot                                        |
-| <span class="pt-pill pt-pill--seedling">Remediating</span>   | A `Remediation` child holds a slot; the remediation Job runs                                                  |
-| <span class="pt-pill pt-pill--seedling">InReview</span>      | Branch pushed, pull request open; humans review                                                               |
-| <span class="pt-pill">Remediated</span>                      | Pull request merged. **Terminal**                                                                             |
-| <span class="pt-pill pt-pill--red">Failed</span>             | Attempts exhausted, a fatal stage outcome, or the PR closed unmerged. **Terminal**, retryable                 |
-| <span class="pt-pill pt-pill--soil">Dismissed</span>         | Verdict `ignore`: alerts dismissed, issue closed. **Terminal**, revivable                                     |
-| <span class="pt-pill pt-pill--amber">HandedOff</span>        | Verdict `manual`, no repository, an unsafe remediation, or a human closed the issue. **Terminal**, revivable  |
+| Phase                                                        | Meaning                                                                                                      |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| <span class="pt-pill pt-pill--soil">Opened</span>            | Ingested from the first alert; accumulating, awaiting enhancement                                            |
+| <span class="pt-pill pt-pill--seedling">Enhanced</span>      | The enhancer chain ran; ownership and infrastructure context recorded                                        |
+| <span class="pt-pill pt-pill--seedling">Investigating</span> | An `Investigation` child exists (creating the child is the lease); the analysis Job runs                     |
+| <span class="pt-pill pt-pill--amber">AwaitingApproval</span> | Verdict is `remediate` but below the confidence threshold, held for a breaking change, or a leaked secret    |
+| <span class="pt-pill pt-pill--seedling">Queued</span>        | Admitted to the remediation queue; waiting for a priority-ordered slot                                       |
+| <span class="pt-pill pt-pill--seedling">Remediating</span>   | A `Remediation` child holds a slot; the remediation Job runs                                                 |
+| <span class="pt-pill pt-pill--seedling">InReview</span>      | Branch pushed, pull request open; humans review                                                              |
+| <span class="pt-pill">Remediated</span>                      | Pull request merged. **Terminal**                                                                            |
+| <span class="pt-pill pt-pill--red">Failed</span>             | Attempts exhausted, a fatal stage outcome, or the PR closed unmerged. **Terminal**, retryable                |
+| <span class="pt-pill pt-pill--soil">Dismissed</span>         | Verdict `ignore`: alerts dismissed, issue closed. **Terminal**, revivable                                    |
+| <span class="pt-pill pt-pill--amber">HandedOff</span>        | Verdict `manual`, no repository, an unsafe remediation, or a human closed the issue. **Terminal**, revivable |
 
 Entering a terminal phase sets `status.completedAt`, which starts the
 [finding TTL](../configuration/remediation-controller.md). The TTL is 14 days by default, and the `FindingRollup`
@@ -117,10 +117,10 @@ Each controller owns its own edges. Grouped by writer:
 
 ### context-controller
 
-| From        | To         | Trigger                                                                 |
-| ----------- | ---------- | ----------------------------------------------------------------------- |
-| `Opened`    | `Enhanced` | The enhancer chain completed                                            |
-| `HandedOff` | `Enhanced` | `spec.recheck` newer than the completion; the enhancer chain ran again  |
+| From        | To         | Trigger                                                                |
+| ----------- | ---------- | ---------------------------------------------------------------------- |
+| `Opened`    | `Enhanced` | The enhancer chain completed                                           |
+| `HandedOff` | `Enhanced` | `spec.recheck` newer than the completion; the enhancer chain ran again |
 
 ### investigation-controller
 

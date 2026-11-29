@@ -352,9 +352,8 @@ config enables (`osv-scanner`, `grype`, `kubescape`). `build` also needs `docker
 
 Each action is a **custom RBAC verb**, granted separately, so holding `approve` does not grant `suspend`. The
 per-finding verbs (`approve`, `retry`, `recheck`, `expedite`, `suspend`, `resume`) are on
-`findings.patchy.bitwisemedia.uk`. The
-integration-scoped ones (`backfill`, `replay`, `reset`) are on `integrations.patchy.bitwisemedia.uk`. Deciding a
-backfill request uses `backfill` too. To see yours:
+`findings.patchy.bitwisemedia.uk`. The integration-scoped ones (`backfill`, `replay`, `reset`) are on
+`integrations.patchy.bitwisemedia.uk`. Deciding a backfill request uses `backfill` too. To see yours:
 
 ```sh
 patchy can-i                # the full matrix, findings and integrations

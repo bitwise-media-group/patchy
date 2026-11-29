@@ -293,10 +293,10 @@ Access has two tiers:
 2. **Every view requires sign-in + RBAC.** Metrics need `get` on `findingrollups`, because repository names and
    per-repository spend should not be visible to anyone who can reach the page. A signed-in user sees findings only if
    RBAC grants `get` on `findings`, and each action button only with the matching custom verb (`approve` / `retry` /
-   `recheck` / `expedite` / `suspend` / `resume` on `findings.patchy.bitwisemedia.uk`). The repositories view uses the same
-   `get findings` gate, and anyone who passes it may request a backfill there. The configuration view has its own gate:
-   native `get` on `integrations`. Running a backfill at once, and deciding other people's requests, has its own verb
-   (`backfill` on `integrations.patchy.bitwisemedia.uk`, beside `replay` and `reset`). Three scoped verbs,
+   `recheck` / `expedite` / `suspend` / `resume` on `findings.patchy.bitwisemedia.uk`). The repositories view uses the
+   same `get findings` gate, and anyone who passes it may request a backfill there. The configuration view has its own
+   gate: native `get` on `integrations`. Running a backfill at once, and deciding other people's requests, has its own
+   verb (`backfill` on `integrations.patchy.bitwisemedia.uk`, beside `replay` and `reset`). Three scoped verbs,
    `approve-maintained`, `expedite-maintained` (on findings) and `backfill-maintained` (on integrations), grant the same
    buttons only on repositories the user maintains on GitHub, after Connect GitHub. Agent conversations are finding
    content, so they use the same `get findings` gate. The change-notification stream (`/events`) carries no content,

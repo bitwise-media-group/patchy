@@ -50,13 +50,17 @@ type Subject struct {
 	// AllowHTTPRegistry permits plain-HTTP registries (tests, local
 	// mirrors).
 	AllowHTTPRegistry bool
+	// AttestationType, when set, verifies a signed in-toto attestation
+	// of this predicate type (cosign verify-attestation --type) instead
+	// of an image signature.
+	AttestationType string
 }
 
 // UpstreamSubject translates a manifest verifyUpstream rule for ref.
 // Provider none is the caller's business: it is a documented gap, never a
 // verification.
 func UpstreamSubject(ref string, rule spec.VerifyRule) (Subject, error) {
-	s := Subject{Ref: ref, SignatureRepository: rule.SignatureRepository}
+	s := Subject{Ref: ref, SignatureRepository: rule.SignatureRepository, AttestationType: rule.AttestationType}
 	switch rule.EffectiveProvider() {
 	case "cosign-keyless":
 		if rule.CertificateIdentityRegexp == "" {
@@ -79,6 +83,11 @@ func UpstreamSubject(ref string, rule spec.VerifyRule) (Subject, error) {
 			s.HashAlgorithm = "sha512"
 		default:
 			return Subject{}, fmt.Errorf("unsupported signatureDigestAlgorithm %q", rule.SignatureDigestAlgorithm)
+		}
+		// An attestation is a DSSE envelope that carries its own digest
+		// algorithm, and verify-attestation has no override to pass.
+		if s.AttestationType != "" && s.HashAlgorithm != "sha256" {
+			return Subject{}, errors.New("signatureDigestAlgorithm applies to signatures, not attestationType")
 		}
 	default:
 		return Subject{}, fmt.Errorf("unsupported provider %q", rule.Provider)
@@ -118,6 +127,13 @@ func MirrorSubject(ref string, signing *spec.Signing) (Subject, error) {
 // bundle-format default discovers sigstore bundles via referrers when
 // present and legacy .sig tags otherwise (upstreams may still publish
 // those). The CLI also checks claims (--check-claims defaults to true).
+//
+// A subject with an AttestationType runs cosign verify-attestation
+// instead, which requires a signed attestation of exactly that predicate
+// type over the artifact. Since cosign v3.1.6, cosign verify accepts only
+// bundles carrying the cosign signing predicate, so an attestation bundle
+// no longer counts as a signature, and referrers that hold attestations
+// alone also stop discovery from falling back to an older .sig tag.
 func Verify(ctx context.Context, runner ToolRunner, s Subject) error {
 	// Defense in depth behind the Subject constructors: cosign treats an
 	// identity with neither subject nor regexp as an unconstrained match,
@@ -130,6 +146,9 @@ func Verify(ctx context.Context, runner ToolRunner, s Subject) error {
 	}
 
 	args := []string{"verify"}
+	if s.AttestationType != "" {
+		args = []string{"verify-attestation", "--type=" + s.AttestationType}
+	}
 	if s.KeyRef != "" {
 		alg := s.HashAlgorithm
 		if alg == "" {

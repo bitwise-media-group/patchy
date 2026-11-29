@@ -167,6 +167,13 @@ type VerifyRule struct {
 	// stores them in a dedicated repository instead of alongside the
 	// artifact.
 	SignatureRepository string `yaml:"signatureRepository"`
+	// AttestationType verifies a signed in-toto attestation of this
+	// predicate type (a URI such as https://slsa.dev/provenance/v1, or a
+	// cosign short name such as slsaprovenance1) instead of an image
+	// signature. For publishers that attest (build provenance, promotion
+	// records) rather than sign: cosign verify accepts only signature
+	// bundles, never attestation bundles.
+	AttestationType string `yaml:"attestationType"`
 }
 
 // defaultOidcIssuer is the issuer assumed when a keyless rule names none.

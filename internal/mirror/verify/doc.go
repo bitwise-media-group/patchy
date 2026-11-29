@@ -11,6 +11,8 @@
 // bundles attached via OCI referrers are discovered first, with fallback
 // to legacy .sig tags, and a rule may point at a dedicated signature
 // repository for publishers that store signatures away from the artifact.
+// A rule with an attestationType verifies a signed in-toto attestation of
+// that predicate type instead, for publishers that attest rather than sign.
 // Keyless verification fetches the public trust roots (TUF); key-based
 // verification is offline.
 package verify

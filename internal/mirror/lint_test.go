@@ -24,6 +24,25 @@ func TestLintProvider(t *testing.T) {
 		{"key without key", spec.VerifyRule{Provider: "cosign-key"}, "requires key"},
 		{"key with key", spec.VerifyRule{Provider: "cosign-key", Key: "cosign.pub"}, ""},
 		{"unknown provider", spec.VerifyRule{Provider: "gpg"}, `unknown provider "gpg"`},
+		{
+			"keyless attestation",
+			spec.VerifyRule{Provider: "cosign-keyless", CertificateIdentityRegexp: ".*", AttestationType: "slsaprovenance1"},
+			"",
+		},
+		{
+			"key attestation",
+			spec.VerifyRule{Provider: "cosign-key", Key: "cosign.pub", AttestationType: "slsaprovenance1"},
+			"",
+		},
+		{"attestation on a gap", spec.VerifyRule{AttestationType: "slsaprovenance1"}, "no effect with provider none"},
+		{
+			"attestation with a signature digest",
+			spec.VerifyRule{
+				Provider: "cosign-key", Key: "cosign.pub",
+				SignatureDigestAlgorithm: "sha512", AttestationType: "slsaprovenance1",
+			},
+			"applies to signatures, not attestationType",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

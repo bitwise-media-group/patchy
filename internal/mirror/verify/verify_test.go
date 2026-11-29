@@ -76,6 +76,30 @@ func TestUpstreamSubject(t *testing.T) {
 			},
 		},
 		{
+			name: "keyless attestation propagates",
+			rule: spec.VerifyRule{
+				Provider: "cosign-keyless", CertificateIdentityRegexp: "^https://github.com/acme/",
+				AttestationType: "https://slsa.dev/provenance/v1",
+			},
+			want: Subject{
+				IdentityRegexp: "^https://github.com/acme/", Issuer: "https://token.actions.githubusercontent.com",
+				AttestationType: "https://slsa.dev/provenance/v1",
+			},
+		},
+		{
+			name: "key attestation keeps the default digest",
+			rule: spec.VerifyRule{Provider: "cosign-key", Key: "cosign.pub", AttestationType: "slsaprovenance1"},
+			want: Subject{KeyRef: "cosign.pub", IgnoreTlog: true, HashAlgorithm: "sha256", AttestationType: "slsaprovenance1"},
+		},
+		{
+			name: "key attestation rejects a signature digest override",
+			rule: spec.VerifyRule{
+				Provider: "cosign-key", Key: "cosign.pub",
+				SignatureDigestAlgorithm: "sha512", AttestationType: "slsaprovenance1",
+			},
+			wantErr: "applies to signatures, not attestationType",
+		},
+		{
 			name:    "none is the caller's business, never a subject",
 			rule:    spec.VerifyRule{},
 			wantErr: "unsupported provider",
@@ -289,6 +313,31 @@ func TestVerifyArgs(t *testing.T) {
 				"verify", "--certificate-identity-regexp=^https://github.com/acme/",
 				"--certificate-oidc-issuer=https://token.actions.githubusercontent.com",
 				"reg.example.test/app:1.0.0",
+			},
+		},
+		{
+			name: "keyless attestation",
+			subject: Subject{
+				Ref: "reg.example.test/app@sha256:abc", IdentityRegexp: "^https://github.com/acme/",
+				Issuer: "https://token.actions.githubusercontent.com", AttestationType: "https://slsa.dev/provenance/v1",
+			},
+			wantArgs: []string{
+				"verify-attestation", "--type=https://slsa.dev/provenance/v1",
+				"--certificate-identity-regexp=^https://github.com/acme/",
+				"--certificate-oidc-issuer=https://token.actions.githubusercontent.com",
+				"reg.example.test/app@sha256:abc",
+			},
+		},
+		{
+			name: "key attestation offline",
+			subject: Subject{
+				Ref: "reg.example.test/app@sha256:abc", KeyRef: "cosign.pub", HashAlgorithm: "sha256",
+				IgnoreTlog: true, AttestationType: "slsaprovenance1",
+			},
+			wantArgs: []string{
+				"verify-attestation", "--type=slsaprovenance1", "--key", "cosign.pub",
+				"--insecure-ignore-tlog=true",
+				"reg.example.test/app@sha256:abc",
 			},
 		},
 		{

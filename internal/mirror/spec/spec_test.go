@@ -262,6 +262,9 @@ func assertDemoChart(t *testing.T, demo Entry) {
 	if r.Match != "quay.io/legacy/*" || r.Provider != "cosign-key" || r.SignatureDigestAlgorithm != "sha512" {
 		t.Errorf("inline rule = %+v", r)
 	}
+	if a := m.Images.VerifyUpstream[0].AttestationType; a != "https://slsa.dev/provenance/v1" {
+		t.Errorf("attestationType = %q", a)
+	}
 	if m.Images.VerifyUpstream[0].EffectiveOidcIssuer() != defaultOidcIssuer {
 		t.Errorf("issuer = %q", m.Images.VerifyUpstream[0].EffectiveOidcIssuer())
 	}

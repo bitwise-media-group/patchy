@@ -141,6 +141,9 @@ func lintImageVerifyRules(rules []spec.ImageVerifyRule, fail func(string, ...any
 func lintProvider(prefix string, rule spec.VerifyRule, fail func(string, ...any)) {
 	switch rule.EffectiveProvider() {
 	case "none":
+		if rule.AttestationType != "" {
+			fail("%s: attestationType has no effect with provider none", prefix)
+		}
 	case "cosign-keyless":
 		if rule.CertificateIdentityRegexp == "" {
 			fail("%s: cosign-keyless requires certificateIdentityRegexp", prefix)
@@ -148,6 +151,9 @@ func lintProvider(prefix string, rule spec.VerifyRule, fail func(string, ...any)
 	case "cosign-key":
 		if rule.Key == "" {
 			fail("%s: cosign-key requires key", prefix)
+		}
+		if rule.AttestationType != "" && rule.SignatureDigestAlgorithm != "" && rule.SignatureDigestAlgorithm != "sha256" {
+			fail("%s: signatureDigestAlgorithm applies to signatures, not attestationType", prefix)
 		}
 	default:
 		fail("%s: unknown provider %q", prefix, rule.Provider)

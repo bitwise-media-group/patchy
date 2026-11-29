@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -60,6 +61,7 @@ func keyedEngine(f *fixture, keyPath, pubPath string, password []byte) *Engine {
 				KeyRef:            pubPath,
 				IgnoreTlog:        true,
 				AllowHTTPRegistry: true,
+				AttestationType:   s.AttestationType,
 			})
 		},
 		NewSigner: func(*spec.Signing) (ArtifactSigner, error) {
@@ -508,6 +510,109 @@ publish:
 		}
 		if !strings.Contains(report.Gaps[0], "chart demo") {
 			t.Errorf("gap = %q", report.Gaps[0])
+		}
+	})
+}
+
+// attestWithKey attaches a key-signed in-toto attestation of predicateType
+// to ref through the real cosign CLI, with no trust services (the same
+// empty signing config key-based Sign uses).
+func attestWithKey(t *testing.T, ref, keyPath string, password []byte, predicateType string) {
+	t.Helper()
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "signing-config.json")
+	predicate := filepath.Join(dir, "predicate.json")
+	if err := os.WriteFile(cfg,
+		[]byte(`{"mediaType":"application/vnd.dev.sigstore.signingconfig.v0.2+json"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(predicate, []byte(`{"builder":{"id":"https://ci.example.test"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("cosign", "attest", "--yes", "--signing-config="+cfg, "--key", keyPath,
+		"--type="+predicateType, "--predicate="+predicate, "--allow-insecure-registry", ref)
+	cmd.Env = append(cmd.Environ(), "COSIGN_PASSWORD="+string(password))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("cosign attest: %v (%s)", err, out)
+	}
+}
+
+// TestEngineVerifyUpstreamAttestation pins attestationType end to end
+// through the real cosign CLI: the rule demands a signed attestation of
+// exactly that predicate type. A plain image signature does not satisfy
+// it, and neither does an attestation of another type.
+func TestEngineVerifyUpstreamAttestation(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	keyPath, pubPath, password := keyPair(t)
+
+	app := appCanonical
+	f.pushImage(f.host+"/apps/app:1.0.0", testNow.AddDate(0, -1, 0))
+	f.pushChart(f.host+"/upstream", "demo", "1.0.0", f.chartTgz("demo", "1.0.0", "1.0.0", app+":1.0.0"))
+	f.write("charts/demo/manifest.yaml", `apiVersion: mirror.patchy.bitwisemedia.uk/v1alpha1
+kind: Chart
+name: demo
+chart:
+  repo: oci://`+f.host+`/upstream
+  name: demo
+  version: "1.0.0"
+  verifyUpstream:
+    provider: none
+discovery:
+  valuesFiles: [values/discovery.yaml]
+images:
+  verifyUpstream:
+    - match: "example.test/apps/*"
+      provider: cosign-key
+      key: `+pubPath+`
+      attestationType: https://slsa.dev/provenance/v1
+    - match: "**"
+      provider: none
+publish:
+  chartRepo: charts/demo
+`)
+	f.write("charts/demo/values/discovery.yaml", "{}\n")
+	eng := keyedEngine(f, keyPath, pubPath, password)
+
+	entry, err := eng.Entry("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.Upgrade(ctx, entry, ""); err != nil {
+		t.Fatalf("Upgrade: %v", err)
+	}
+	lock, err := spec.LoadImagesLock(entry.LockPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := f.host + "/apps/app@" + lock.Images[0].Digest
+
+	t.Run("a signature is not an attestation", func(t *testing.T) {
+		signer := sign.NewWithKeyFile(keyPath, password, scan.ExecRunner{})
+		if err := signer.Sign(ctx, ref, false); err != nil {
+			t.Fatalf("sign upstream: %v", err)
+		}
+		_, err := eng.VerifyUpstream(ctx, entry)
+		if err == nil || !strings.Contains(err.Error(), "upstream attestation verification failed") {
+			t.Errorf("VerifyUpstream error = %v, want the attestation failure", err)
+		}
+	})
+
+	t.Run("an attestation of another type fails", func(t *testing.T) {
+		attestWithKey(t, ref, keyPath, password, "https://example.test/other/v1")
+		if _, err := eng.VerifyUpstream(ctx, entry); err == nil {
+			t.Error("want verification failure for a mismatched predicate type")
+		}
+	})
+
+	t.Run("the declared attestation verifies", func(t *testing.T) {
+		attestWithKey(t, ref, keyPath, password, "https://slsa.dev/provenance/v1")
+		report, err := eng.VerifyUpstream(ctx, entry)
+		if err != nil {
+			t.Fatalf("VerifyUpstream: %v", err)
+		}
+		if len(report.Verified) != 1 || report.Verified[0] != app+":1.0.0" {
+			t.Errorf("report = %+v", report)
 		}
 	})
 }

@@ -35,6 +35,7 @@ images:
       provider: cosign-keyless
       certificateIdentityRegexp: "^https://github.com/example/"
       certificateOidcIssuer: https://token.actions.githubusercontent.com
+      attestationType: https://slsa.dev/provenance/v1
     - match: "quay.io/legacy/*"
       provider: cosign-key
       key: https://example.com/pubkey.pem

@@ -143,14 +143,39 @@ A `provider: none` rule is reported as a documented gap in both places and never
 matches within one `/`-separated segment and `**` across segments, so `**` is the catch-all. The first matching rule
 wins.
 
-| Provider         | Fields                                                                                              | Use for                                                  |
-| ---------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `cosign-keyless` | `certificateIdentityRegexp` (required), `certificateOidcIssuer` (default the GitHub Actions issuer) | projects that sign from CI with Fulcio                   |
-| `cosign-key`     | `key` (URL or path, required), `signatureDigestAlgorithm`, `signatureRepository`                    | projects that publish a cosign public key                |
-| `none`           | none                                                                                                | a documented gap: the publisher signs nothing verifiable |
+| Provider         | Fields                                                                                                                 | Use for                                                  |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `cosign-keyless` | `certificateIdentityRegexp` (required), `certificateOidcIssuer` (default the GitHub Actions issuer), `attestationType` | projects that sign or attest from CI with Fulcio         |
+| `cosign-key`     | `key` (URL or path, required), `signatureDigestAlgorithm`, `signatureRepository`, `attestationType`                    | projects that publish a cosign public key                |
+| `none`           | none                                                                                                                   | a documented gap: the publisher signs nothing verifiable |
 
 `provider: none` exists so that the gap is written down and reviewed instead of skipped silently. By convention, add a
 comment that says why.
+
+#### Attestations: `attestationType`
+
+Some publishers attest instead of sign. They attach a signed in-toto attestation (SLSA build provenance, a promotion
+record) rather than an image signature. Set `attestationType` on a `cosign-keyless` or `cosign-key` rule to verify a
+signed attestation of that predicate type in place of a signature. patchy then runs `cosign verify-attestation --type`
+with the rule's identity, key and repository settings. The value is a predicate type URI
+(`https://slsa.dev/provenance/v1`) or one of cosign's short names (`slsaprovenance1`).
+
+```yaml
+images:
+  verifyUpstream:
+    # actions/runner publishes SLSA build provenance from its release
+    # workflow, never an image signature
+    - match: "ghcr.io/actions/actions-runner:*"
+      provider: cosign-keyless
+      certificateIdentityRegexp: "^https://github.com/actions/runner/"
+      attestationType: https://slsa.dev/provenance/v1
+```
+
+A rule without `attestationType` accepts only a signature. Since cosign v3.1.6, `cosign verify` no longer counts an
+attestation bundle as a signature. A publisher whose referrers hold attestations alone also hides any older `.sig` tag
+from discovery. registry.k8s.io is an example: its promoter attaches promotion attestations beside the legacy signature.
+For such images, verify the attestation the publisher maintains. `signatureDigestAlgorithm` applies only to signatures,
+and `attestationType` has no effect on `provider: none`, so `validate` rejects both combinations.
 
 ### Image discovery
 

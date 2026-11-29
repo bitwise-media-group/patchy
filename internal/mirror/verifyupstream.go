@@ -131,13 +131,21 @@ func (e *Engine) verifyRef(ctx context.Context, entryName, subject, ref string, 
 	if err != nil {
 		return fmt.Errorf("%s: %s: %w", entryName, subject, err)
 	}
+	how := rule.EffectiveProvider()
+	if rule.AttestationType != "" {
+		how += ", attestation " + rule.AttestationType
+	}
 	if planOnly {
-		e.notef(entryName, "verify", "would verify %s (%s)", ref, rule.EffectiveProvider())
+		e.notef(entryName, "verify", "would verify %s (%s)", ref, how)
 		return nil
 	}
-	e.notef(entryName, "verify", "verifying %s (%s)", ref, rule.EffectiveProvider())
+	e.notef(entryName, "verify", "verifying %s (%s)", ref, how)
 	if err := e.verifyFn(ctx, s); err != nil {
-		return fmt.Errorf("%s: upstream signature verification failed for %s: %w", entryName, subject, err)
+		what := "signature"
+		if rule.AttestationType != "" {
+			what = "attestation"
+		}
+		return fmt.Errorf("%s: upstream %s verification failed for %s: %w", entryName, what, subject, err)
 	}
 	return nil
 }

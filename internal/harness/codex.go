@@ -20,7 +20,7 @@ type Codex struct {
 
 // NewCodex returns the builtin Codex harness.
 func NewCodex() *Codex {
-	return &Codex{base: base{
+	return &Codex{
 		id:   "codex",
 		name: "OpenAI Codex",
 		clis: []string{"codex"},
@@ -30,8 +30,7 @@ func NewCodex() *Codex {
 		// billed at usage rates; the CODEX_* pair carries a workspace token
 		// billed to a ChatGPT plan, which the vendor documents as the channel
 		// for schedulers and private CI runners.
-		envKeys: []string{"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"},
-	}}
+		envKeys: []string{"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}}
 }
 
 // PromptSpec builds the headless codex invocation for one prompted run.

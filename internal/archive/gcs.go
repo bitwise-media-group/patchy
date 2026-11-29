@@ -113,8 +113,7 @@ func (b *gcsBackend) close() error { return b.api.close() }
 
 // gcsStatus extracts the HTTP status from a storage error, or 0.
 func gcsStatus(err error) int {
-	var ge *googleapi.Error
-	if errors.As(err, &ge) {
+	if ge, ok := errors.AsType[*googleapi.Error](err); ok {
 		return ge.Code
 	}
 	return 0

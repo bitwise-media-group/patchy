@@ -23,11 +23,9 @@ func fullFinding() *v1alpha1.Finding {
 	at := metav1.NewTime(testClock.Add(-2 * time.Hour))
 	done := metav1.NewTime(testClock.Add(-time.Hour))
 	return &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:              "gh-cs-orders-1",
-			Namespace:         "patchy",
-			CreationTimestamp: at,
-		},
+		Name:              "gh-cs-orders-1",
+		Namespace:         "patchy",
+		CreationTimestamp: at,
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			Source:         "github-code-scanning",
@@ -102,8 +100,8 @@ func fullFinding() *v1alpha1.Finding {
 func testRollup(scope v1alpha1.ScopeType, key, name string) *v1alpha1.FindingRollup {
 	at := metav1.NewTime(testClock.Add(-24 * time.Hour))
 	return &v1alpha1.FindingRollup{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy"},
-		Spec:       v1alpha1.FindingRollupSpec{Scope: v1alpha1.RollupScope{Type: scope, Key: key}},
+		Name: name, Namespace: "patchy",
+		Spec: v1alpha1.FindingRollupSpec{Scope: v1alpha1.RollupScope{Type: scope, Key: key}},
 		Status: v1alpha1.FindingRollupStatus{
 			SchemaVersion:  1,
 			FirstProcessed: &at,
@@ -323,10 +321,8 @@ func TestBuildFindingDetailAttachesRunDetail(t *testing.T) {
 // owning-finding label, not "whatever the namespace holds".
 func TestBuildFindingDetailIsolatesSiblings(t *testing.T) {
 	inv := &v1alpha1.Investigation{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: "gh-cs-orders-1-inv-1", Namespace: "patchy",
-			Labels: map[string]string{v1alpha1.LabelFinding: "gh-cs-orders-1"},
-		},
+		Name: "gh-cs-orders-1-inv-1", Namespace: "patchy",
+		Labels: map[string]string{v1alpha1.LabelFinding: "gh-cs-orders-1"},
 		Status: v1alpha1.InvestigationStatus{
 			Report: "## Analysis\n\ninjectable",
 			Stage: &v1alpha1.StageResult{
@@ -376,7 +372,7 @@ func TestRollupSummaryProjection(t *testing.T) {
 
 func TestFindingsPageMinimalFinding(t *testing.T) {
 	fnd := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Name: "bare", Namespace: "patchy"},
+		Name: "bare", Namespace: "patchy",
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			Source:         "github-code-scanning",

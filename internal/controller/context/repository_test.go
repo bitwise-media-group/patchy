@@ -12,7 +12,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/pkg/enhance"
@@ -23,7 +22,7 @@ import (
 // no repository at all.
 func cloudFinding() *v1alpha1.Finding {
 	return &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Name: "finding-aa-1", Namespace: "patchy"},
+		Name: "finding-aa-1", Namespace: "patchy",
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gcp"},
 			Source:         "gcp-scc",
@@ -317,5 +316,5 @@ func TestToFindingRepository(t *testing.T) {
 
 // request is the reconcile request for the fixture finding.
 func request() ctrl.Request {
-	return ctrl.Request{NamespacedName: client.ObjectKey{Namespace: "patchy", Name: "finding-aa-1"}}
+	return ctrl.Request{Namespace: "patchy", Name: "finding-aa-1"}
 }

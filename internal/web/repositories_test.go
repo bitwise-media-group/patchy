@@ -65,7 +65,7 @@ func (f *fakeAccess) Check(_ context.Context, repos []string) (map[string]repoac
 
 func repoFinding(name, repo string, phase v1alpha1.Phase) *v1alpha1.Finding {
 	return &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy"},
+		Name: name, Namespace: "patchy",
 		Spec: v1alpha1.FindingSpec{
 			Title: name,
 			Repository: &v1alpha1.FindingRepository{

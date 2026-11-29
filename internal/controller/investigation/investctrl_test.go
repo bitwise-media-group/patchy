@@ -30,7 +30,7 @@ var clock = time.Date(2026, 7, 21, 12, 0, 0, 0, time.UTC)
 func enhancedFinding() *v1alpha1.Finding {
 	early := metav1.NewTime(clock.Add(-3 * time.Hour))
 	return &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Name: "finding-aa-1", Namespace: "patchy", UID: "uid-1"},
+		Name: "finding-aa-1", Namespace: "patchy", UID: "uid-1",
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			Source:         "ghas",
@@ -53,7 +53,7 @@ func enhancedFinding() *v1alpha1.Finding {
 
 func testForge() *v1alpha1.Forge {
 	return &v1alpha1.Forge{
-		ObjectMeta: metav1.ObjectMeta{Name: "gh-forge", Namespace: "patchy"},
+		Name: "gh-forge", Namespace: "patchy",
 		Spec: v1alpha1.ForgeSpec{
 			Provider:  v1alpha1.ForgeProviderGitHub,
 			SecretRef: v1alpha1.LocalSecretReference{Name: "creds"},
@@ -83,7 +83,7 @@ func newGate(t *testing.T, objs ...client.Object) (*GateReconciler, client.Clien
 func gateOnce(t *testing.T, r *GateReconciler) ctrl.Result {
 	t.Helper()
 	res, err := r.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: "finding-aa-1"},
+		Namespace: "patchy", Name: "finding-aa-1",
 	})
 	if err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -306,11 +306,9 @@ func investigationFixture() []client.Object {
 	fnd.Status.Phase = v1alpha1.PhaseInvestigating
 	fnd.Status.Attempts.Investigation = 1
 	inv := &v1alpha1.Investigation{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: "finding-aa-1-inv-1", Namespace: "patchy",
-			Labels: map[string]string{
-				v1alpha1.LabelFinding: "finding-aa-1", v1alpha1.LabelSeverity: "high",
-			},
+		Name: "finding-aa-1-inv-1", Namespace: "patchy",
+		Labels: map[string]string{
+			v1alpha1.LabelFinding: "finding-aa-1", v1alpha1.LabelSeverity: "high",
 		},
 		Spec: v1alpha1.InvestigationSpec{
 			FindingRef:    v1alpha1.ObjectReference{Name: "finding-aa-1", UID: "uid-1"},
@@ -349,8 +347,8 @@ func investigationEvent(rec string, confidence float64, await bool) []envelope.E
 	return []envelope.Event{{
 		V: envelope.Version, Type: envelope.TypeInvestigation, Finding: "finding-aa-1",
 		Investigation: &envelope.Investigation{
-			Stage: envelope.Stage{Outcome: envelope.OutcomeOK, Harness: "claude", Model: "claude-sonnet-5",
-				Usage: envelope.Usage{OutputTokens: 500, CostUSD: 1.25}, ElapsedSeconds: 60},
+			Outcome: envelope.OutcomeOK, Harness: "claude", Model: "claude-sonnet-5",
+			Usage: envelope.Usage{OutputTokens: 500, CostUSD: 1.25}, ElapsedSeconds: 60,
 			ReportMarkdown: "---\nfrontmatter\n---\nanalysis",
 			Exploitability: envelope.AnalysisResult{Rating: "high", Summary: "reachable"},
 			Likelihood:     envelope.AnalysisResult{Rating: "medium", Summary: "needs auth"},
@@ -372,7 +370,7 @@ func investigationEvent(rec string, confidence float64, await bool) []envelope.E
 func applyOnce(t *testing.T, r *InvestigationReconciler) {
 	t.Helper()
 	if _, err := r.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: "finding-aa-1-inv-1"},
+		Namespace: "patchy", Name: "finding-aa-1-inv-1",
 	}); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
@@ -487,9 +485,8 @@ func TestApplyFailureRetriesThenExhausts(t *testing.T) {
 	// Attempt 1 of 2: revert to Enhanced.
 	runner := &fakeRunner{done: true, events: []envelope.Event{{
 		V: envelope.Version, Type: envelope.TypeInvestigation,
-		Investigation: &envelope.Investigation{Stage: envelope.Stage{
-			Outcome: envelope.OutcomeTimeout, Detail: "wall clock",
-		}},
+		Investigation: &envelope.Investigation{
+			Outcome: envelope.OutcomeTimeout, Detail: "wall clock"},
 	}}}
 	r, c := newInvestigation(t, runner, investigationFixture()...)
 	applyOnce(t, r)
@@ -507,7 +504,7 @@ func TestApplyFailureRetriesThenExhausts(t *testing.T) {
 	}
 	r2, c2 := newInvestigation(t, runner, objs...)
 	if _, err := r2.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: "finding-aa-1-inv-2"},
+		Namespace: "patchy", Name: "finding-aa-1-inv-2",
 	}); err != nil {
 		t.Fatalf("Reconcile attempt 2: %v", err)
 	}
@@ -524,11 +521,9 @@ func getFNamed(t *testing.T, c client.Client) *v1alpha1.Finding {
 func TestSchedulerBoundsAndOrdersGrants(t *testing.T) {
 	mk := func(name, severity string, created time.Time) *v1alpha1.Investigation {
 		return &v1alpha1.Investigation{
-			ObjectMeta: metav1.ObjectMeta{
-				Name: name, Namespace: "patchy",
-				Labels:            map[string]string{v1alpha1.LabelSeverity: severity},
-				CreationTimestamp: metav1.NewTime(created),
-			},
+			Name: name, Namespace: "patchy",
+			Labels:            map[string]string{v1alpha1.LabelSeverity: severity},
+			CreationTimestamp: metav1.NewTime(created),
 			Spec: v1alpha1.InvestigationSpec{
 				FindingRef: v1alpha1.ObjectReference{Name: "f"}, Attempt: 1,
 			},
@@ -541,7 +536,7 @@ func TestSchedulerBoundsAndOrdersGrants(t *testing.T) {
 		mk("inv-high", "high", clock),
 	)
 	if _, err := r.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: schedulerRequest},
+		Namespace: "patchy", Name: schedulerRequest,
 	}); err != nil {
 		t.Fatalf("schedule: %v", err)
 	}
@@ -569,8 +564,8 @@ func TestLaunchUsesArtifact(t *testing.T) {
 	inv := objs[1].(*v1alpha1.Investigation)
 	inv.Status.JobRef = nil // granted but not launched
 	repo := &v1alpha1.Repository{
-		ObjectMeta: metav1.ObjectMeta{Name: "finding-aa-1-src", Namespace: "patchy"},
-		Spec:       v1alpha1.RepositorySpec{URL: "https://github.com/acme/orders"},
+		Name: "finding-aa-1-src", Namespace: "patchy",
+		Spec: v1alpha1.RepositorySpec{URL: "https://github.com/acme/orders"},
 		Status: v1alpha1.RepositoryStatus{
 			ResolvedSHA: "abc123",
 			Artifact:    &v1alpha1.Artifact{URL: "http://arts/x.tar.gz", Digest: "deadbeef"},
@@ -624,8 +619,8 @@ func TestLaunchSurvivesStalledRollupCache(t *testing.T) {
 	inv := objs[1].(*v1alpha1.Investigation)
 	inv.Status.JobRef = nil // granted but not launched
 	repo := &v1alpha1.Repository{
-		ObjectMeta: metav1.ObjectMeta{Name: "finding-aa-1-src", Namespace: "patchy"},
-		Spec:       v1alpha1.RepositorySpec{URL: "https://github.com/acme/orders"},
+		Name: "finding-aa-1-src", Namespace: "patchy",
+		Spec: v1alpha1.RepositorySpec{URL: "https://github.com/acme/orders"},
 		Status: v1alpha1.RepositoryStatus{
 			ResolvedSHA: "abc123",
 			Artifact:    &v1alpha1.Artifact{URL: "http://arts/x.tar.gz", Digest: "deadbeef"},

@@ -31,10 +31,8 @@ func doc(fn func(*printer.Doc)) string {
 
 func testInvestigation() *v1alpha1.Investigation {
 	return &v1alpha1.Investigation{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:              "fnd-1-inv-1",
-			CreationTimestamp: metav1.NewTime(testClock.Add(-time.Hour)),
-		},
+		Name:              "fnd-1-inv-1",
+		CreationTimestamp: metav1.NewTime(testClock.Add(-time.Hour)),
 		Spec: v1alpha1.InvestigationSpec{
 			FindingRef: v1alpha1.ObjectReference{Name: "fnd-1"},
 			Attempt:    1,
@@ -100,10 +98,8 @@ func TestReviewStripsFrontmatter(t *testing.T) {
 
 func TestFindingDetail(t *testing.T) {
 	f := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:              "fnd-1",
-			CreationTimestamp: metav1.NewTime(testClock.Add(-26 * time.Hour)),
-		},
+		Name:              "fnd-1",
+		CreationTimestamp: metav1.NewTime(testClock.Add(-26 * time.Hour)),
 		Spec: v1alpha1.FindingSpec{
 			Advisories: []string{"GHSA-xxxx", "CVE-2026-0001"},
 			Title:      "Command injection",
@@ -147,9 +143,9 @@ func TestFindingDetail(t *testing.T) {
 // fields that say something.
 func TestEmptySectionsVanish(t *testing.T) {
 	bare := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Name: "fnd-1"},
-		Spec:       v1alpha1.FindingSpec{Advisories: []string{"CVE-2026-0001"}},
-		Status:     v1alpha1.FindingStatus{Phase: v1alpha1.PhaseOpened},
+		Name:   "fnd-1",
+		Spec:   v1alpha1.FindingSpec{Advisories: []string{"CVE-2026-0001"}},
+		Status: v1alpha1.FindingStatus{Phase: v1alpha1.PhaseOpened},
 	}
 	got := doc(func(d *printer.Doc) { render.FindingDetail(d, bare, testClock, "") })
 	for _, absent := range []string{"Tracking", "Alerts", "Ownership", "Spend"} {
@@ -236,10 +232,8 @@ func TestFindingURL(t *testing.T) {
 // grant reads identically to one that barely fit a tight estimate.
 func TestRemediationBudget(t *testing.T) {
 	rem := &v1alpha1.Remediation{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:              "fnd-1-rem-1",
-			CreationTimestamp: metav1.NewTime(testClock.Add(-time.Hour)),
-		},
+		Name:              "fnd-1-rem-1",
+		CreationTimestamp: metav1.NewTime(testClock.Add(-time.Hour)),
 		Spec: v1alpha1.RemediationSpec{
 			FindingRef: v1alpha1.ObjectReference{Name: "fnd-1"},
 			Attempt:    1,

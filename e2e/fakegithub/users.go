@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -465,9 +466,7 @@ func (s *Server) listUserInstallationRepos(w http.ResponseWriter, r *http.Reques
 	app := s.user.app
 	inv := s.inventoryLocked()
 	roles := make(map[string]string, len(u.roles))
-	for k, v := range u.roles {
-		roles[k] = v
-	}
+	maps.Copy(roles, u.roles)
 	s.mu.Unlock()
 	if app == nil || id != app.InstallationID {
 		writeStatus(w, http.StatusNotFound, "Not Found")

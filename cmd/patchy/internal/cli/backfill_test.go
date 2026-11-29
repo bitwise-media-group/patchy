@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
@@ -20,7 +19,7 @@ import (
 
 func testCLIIntegration(mutate ...func(*v1alpha1.Integration)) *v1alpha1.Integration {
 	i := &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: "gh", Namespace: testNamespace},
+		Name: "gh", Namespace: testNamespace,
 		Spec: v1alpha1.IntegrationSpec{
 			Provider:  v1alpha1.IntegrationProviderGitHub,
 			SecretRef: &v1alpha1.LocalSecretReference{Name: "creds"},

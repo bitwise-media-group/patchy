@@ -31,13 +31,12 @@ import (
 var now = time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 
 func testRun() Run {
-	rem := &v1alpha1.Remediation{ObjectMeta: metav1.ObjectMeta{
+	rem := &v1alpha1.Remediation{
 		Namespace: "patchy", Name: "f-rem-2", UID: types.UID("uid-2"),
-		CreationTimestamp: metav1.NewTime(now.Add(-time.Hour)),
-	}}
+		CreationTimestamp: metav1.NewTime(now.Add(-time.Hour))}
 	fnd := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Name: "f", UID: "f-uid"},
-		Spec:       v1alpha1.FindingSpec{Source: "github-code-scanning", RuleID: "js/xss", Title: "XSS"},
+		Name: "f", UID: "f-uid",
+		Spec: v1alpha1.FindingSpec{Source: "github-code-scanning", RuleID: "js/xss", Title: "XSS"},
 	}
 	return Run{Kind: v1alpha1.RunKindRemediation, Object: rem, Attempt: 2, Finding: fnd,
 		BaseSHA: "abc123", FinishedAt: now.Add(-time.Minute)}
@@ -56,7 +55,7 @@ func testOutput() jobs.RunOutput {
 	return jobs.RunOutput{
 		Turns: longTurns(),
 		Events: []envelope.Event{{Type: envelope.TypeRemediation, Remediation: &envelope.Remediation{
-			Stage:          envelope.Stage{Outcome: envelope.OutcomeOK, Harness: "claude", Model: "m"},
+			Outcome: envelope.OutcomeOK, Harness: "claude", Model: "m",
 			ReportMarkdown: "---\nconfidence: 0.9\n---\n# Fix\n" + strings.Repeat("r", 80<<10),
 			Success:        true,
 			Changeset: &envelope.Changeset{BaseSHA: "abc123", CommitMessage: "fix",

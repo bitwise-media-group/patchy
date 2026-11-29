@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 )
 
@@ -19,7 +17,7 @@ var update = flag.Bool("update", false, "rewrite golden files")
 
 func testFinding() *v1alpha1.Finding {
 	return &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "patchy", Name: "finding-abc123def0-1"},
+		Namespace: "patchy", Name: "finding-abc123def0-1",
 		Spec: v1alpha1.FindingSpec{
 			Source: "github-code-scanning",
 			Repository: &v1alpha1.FindingRepository{

@@ -33,7 +33,7 @@ func (e *policyEnv) integrationUserClient(t *testing.T, username string, verbs .
 	safe := "integ-" + username
 
 	role := &rbacv1.Role{
-		ObjectMeta: metav1.ObjectMeta{Name: "role-" + safe, Namespace: policyNamespace},
+		Name: "role-" + safe, Namespace: policyNamespace,
 		Rules: []rbacv1.PolicyRule{{
 			APIGroups: []string{v1alpha1.GroupVersion.Group},
 			Resources: []string{"integrations"},
@@ -44,9 +44,9 @@ func (e *policyEnv) integrationUserClient(t *testing.T, username string, verbs .
 		t.Fatalf("create role: %v", err)
 	}
 	binding := &rbacv1.RoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "bind-" + safe, Namespace: policyNamespace},
-		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: role.Name},
-		Subjects:   []rbacv1.Subject{{Kind: "User", APIGroup: rbacv1.GroupName, Name: username}},
+		Name: "bind-" + safe, Namespace: policyNamespace,
+		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: role.Name},
+		Subjects: []rbacv1.Subject{{Kind: "User", APIGroup: rbacv1.GroupName, Name: username}},
 	}
 	if err := e.admin.Create(ctx, binding); err != nil && !apierrors.IsAlreadyExists(err) {
 		t.Fatalf("create rolebinding: %v", err)
@@ -65,7 +65,7 @@ func (e *policyEnv) integrationUserClient(t *testing.T, username string, verbs .
 func (e *policyEnv) seedIntegration(t *testing.T, name string, mutate func(*v1alpha1.Integration)) {
 	t.Helper()
 	integ := &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: policyNamespace},
+		Name: name, Namespace: policyNamespace,
 		Spec: v1alpha1.IntegrationSpec{
 			Provider:  v1alpha1.IntegrationProviderGitHub,
 			SecretRef: &v1alpha1.LocalSecretReference{Name: "creds"},
@@ -218,7 +218,7 @@ func TestIntegrationPolicyCoversCreate(t *testing.T) {
 	user := env.integrationUserClient(t, "integ-creator@acme.test", "create")
 
 	integ := &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: "integ-forged", Namespace: policyNamespace},
+		Name: "integ-forged", Namespace: policyNamespace,
 		Spec: v1alpha1.IntegrationSpec{
 			Provider:  v1alpha1.IntegrationProviderGitHub,
 			SecretRef: &v1alpha1.LocalSecretReference{Name: "creds"},
@@ -260,7 +260,7 @@ func (e *policyEnv) backfillUserClient(t *testing.T, username string, verbs ...s
 	ctx := t.Context()
 	safe := "bfr-" + strings.NewReplacer("@", "-", ".", "-", ":", "-").Replace(username)
 	role := &rbacv1.Role{
-		ObjectMeta: metav1.ObjectMeta{Name: "role-" + safe, Namespace: policyNamespace},
+		Name: "role-" + safe, Namespace: policyNamespace,
 		Rules: []rbacv1.PolicyRule{
 			{APIGroups: []string{v1alpha1.GroupVersion.Group}, Resources: []string{"backfillrequests"},
 				Verbs: []string{"get", "list", "create", "update"}},
@@ -272,9 +272,9 @@ func (e *policyEnv) backfillUserClient(t *testing.T, username string, verbs ...s
 		t.Fatalf("create role: %v", err)
 	}
 	binding := &rbacv1.RoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "bind-" + safe, Namespace: policyNamespace},
-		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: role.Name},
-		Subjects:   []rbacv1.Subject{{Kind: "User", APIGroup: rbacv1.GroupName, Name: username}},
+		Name: "bind-" + safe, Namespace: policyNamespace,
+		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: role.Name},
+		Subjects: []rbacv1.Subject{{Kind: "User", APIGroup: rbacv1.GroupName, Name: username}},
 	}
 	if err := e.admin.Create(ctx, binding); err != nil && !apierrors.IsAlreadyExists(err) {
 		t.Fatalf("create rolebinding: %v", err)
@@ -290,7 +290,7 @@ func (e *policyEnv) backfillUserClient(t *testing.T, username string, verbs ...s
 
 func newBackfillRequest(name, by string, via v1alpha1.BackfillVia) *v1alpha1.BackfillRequest {
 	return &v1alpha1.BackfillRequest{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: policyNamespace},
+		Name: name, Namespace: policyNamespace,
 		Spec: v1alpha1.BackfillRequestSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			RequestedBy:    by,

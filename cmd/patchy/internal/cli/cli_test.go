@@ -87,12 +87,10 @@ func (h *harness) finding(t *testing.T, name string) *v1alpha1.Finding {
 // testFinding builds a finding in the given phase.
 func testFinding(name string, phase v1alpha1.Phase, mutate ...func(*v1alpha1.Finding)) *v1alpha1.Finding {
 	f := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:              name,
-			Namespace:         testNamespace,
-			CreationTimestamp: metav1.NewTime(testClock.Add(-2 * time.Hour)),
-			Labels:            map[string]string{v1alpha1.LabelSeverity: "high"},
-		},
+		Name:              name,
+		Namespace:         testNamespace,
+		CreationTimestamp: metav1.NewTime(testClock.Add(-2 * time.Hour)),
+		Labels:            map[string]string{v1alpha1.LabelSeverity: "high"},
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			Source:         "github-code-scanning",
@@ -460,7 +458,7 @@ func TestGetAllCoversEveryKind(t *testing.T) {
 func TestGetAllRegistryOrder(t *testing.T) {
 	h := newHarness(t,
 		testFinding("fnd-1", v1alpha1.PhaseQueued),
-		&v1alpha1.Forge{ObjectMeta: metav1.ObjectMeta{Name: "gh", Namespace: testNamespace}},
+		&v1alpha1.Forge{Name: "gh", Namespace: testNamespace},
 	)
 	h.opts.Output = "name"
 	if err := runGet(t.Context(), h.opts, &getFlags{}, "all", nil); err != nil {

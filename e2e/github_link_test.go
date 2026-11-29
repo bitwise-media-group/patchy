@@ -118,7 +118,7 @@ func (cl *cluster) githubAppCredentials(t *testing.T, gh *fakegithub.Server) {
 		PublicKey: &key.PublicKey, Account: "acme",
 	})
 	if err := cl.client.Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "patchy-github-app", Namespace: namespace},
+		Name: "patchy-github-app", Namespace: namespace,
 		StringData: map[string]string{
 			"appID":         fmt.Sprint(appID),
 			"privateKey":    string(keyPEM),
@@ -129,7 +129,7 @@ func (cl *cluster) githubAppCredentials(t *testing.T, gh *fakegithub.Server) {
 		t.Fatal(err)
 	}
 	if err := cl.client.Create(ctx, &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: appIntegration, Namespace: namespace},
+		Name: appIntegration, Namespace: namespace,
 		Spec: v1alpha1.IntegrationSpec{
 			Provider:  v1alpha1.IntegrationProviderGitHub,
 			SecretRef: &v1alpha1.LocalSecretReference{Name: "patchy-github-app"},
@@ -167,17 +167,17 @@ func grantRoles(t *testing.T, cl *cluster) {
 			rule("integrations", "get", "backfill"),
 		},
 	} {
-		name := strings.Split(user, "@")[0]
+		name, _, _ := strings.Cut(user, "@")
 		if _, err := rbac.Roles(namespace).Create(ctx, &rbacv1.Role{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
-			Rules:      rules,
+			Name: name, Namespace: namespace,
+			Rules: rules,
 		}, metav1.CreateOptions{}); err != nil {
 			t.Fatalf("create role %s: %v", name, err)
 		}
 		if _, err := rbac.RoleBindings(namespace).Create(ctx, &rbacv1.RoleBinding{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
-			RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: name},
-			Subjects:   []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: user}},
+			Name: name, Namespace: namespace,
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: name},
+			Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: user}},
 		}, metav1.CreateOptions{}); err != nil {
 			t.Fatalf("create role binding %s: %v", name, err)
 		}
@@ -494,7 +494,7 @@ func fabricateAwaiting(t *testing.T, cl *cluster, name, repo, ghURL string) {
 	ctx := context.Background()
 	now := metav1.Now()
 	fnd := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+		Name: name, Namespace: namespace,
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: appIntegration},
 			Source:         "ghas",

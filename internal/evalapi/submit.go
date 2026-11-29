@@ -12,7 +12,6 @@ import (
 	"slices"
 
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/bitwise-media-group/patchy/api/v1alpha1"
@@ -32,8 +31,7 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	body := http.MaxBytesReader(w, r.Body, s.limits.MaxSubmissionBytes)
 	var sub evaluation.Submission
 	if err := json.NewDecoder(body).Decode(&sub); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			writeError(w, http.StatusRequestEntityTooLarge, "submission exceeds the configured cap")
 			return
 		}
@@ -117,10 +115,8 @@ func (s *Server) buildEvaluation(sub *evaluation.Submission, submitter string) (
 	}
 
 	eval := &v1alpha1.Evaluation{
-		ObjectMeta: metav1.ObjectMeta{
-			GenerateName: "eval-",
-			Namespace:    s.namespace,
-		},
+		GenerateName: "eval-",
+		Namespace:    s.namespace,
 		Spec: v1alpha1.EvaluationSpec{
 			Submitter: submitter,
 			Units:     plans,

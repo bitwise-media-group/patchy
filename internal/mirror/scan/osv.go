@@ -113,8 +113,7 @@ func requireOSV(runner ToolRunner) error {
 // exitStatus extracts a subprocess exit code from a (wrapped) run error;
 // -1 when err carries none.
 func exitStatus(err error) int {
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
+	if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 		return ee.ExitCode()
 	}
 	return -1

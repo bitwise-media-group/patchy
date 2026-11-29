@@ -123,16 +123,15 @@ func platformIndex(t *testing.T) v1.ImageIndex {
 		if err != nil {
 			t.Fatal(err)
 		}
-		adds = append(adds, mutate.IndexAddendum{Add: img, Descriptor: v1.Descriptor{Platform: &p}})
+		adds = append(adds, mutate.IndexAddendum{Add: img, Platform: &p})
 	}
 	att, err := random.Image(64, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	adds = append(adds, mutate.IndexAddendum{Add: att, Descriptor: v1.Descriptor{
+	adds = append(adds, mutate.IndexAddendum{Add: att,
 		Platform:    &v1.Platform{OS: "unknown", Architecture: "unknown"},
-		Annotations: map[string]string{"vnd.docker.reference.type": "attestation-manifest"},
-	}})
+		Annotations: map[string]string{"vnd.docker.reference.type": "attestation-manifest"}})
 	return mutate.AppendManifests(empty.Index, adds...)
 }
 

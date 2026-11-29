@@ -6,6 +6,7 @@ package fakegithub
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -58,9 +59,7 @@ func (s *Server) ResolvedSecrets() map[int]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make(map[int]string, len(s.secrets.resolved))
-	for n, r := range s.secrets.resolved {
-		out[n] = r
-	}
+	maps.Copy(out, s.secrets.resolved)
 	return out
 }
 

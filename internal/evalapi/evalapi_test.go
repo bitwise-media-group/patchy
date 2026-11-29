@@ -14,7 +14,6 @@ import (
 	"strings"
 	"testing"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -250,11 +249,9 @@ func TestSubmitMissingWorkspaceIs412(t *testing.T) {
 
 func settledUnit(evalName string, index int32) *v1alpha1.EvaluationUnit {
 	return &v1alpha1.EvaluationUnit{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      fmt.Sprintf("%s-u%03d", evalName, index),
-			Namespace: "patchy",
-			Labels:    map[string]string{v1alpha1.LabelEvaluation: evalName},
-		},
+		Name:      fmt.Sprintf("%s-u%03d", evalName, index),
+		Namespace: "patchy",
+		Labels:    map[string]string{v1alpha1.LabelEvaluation: evalName},
 		Spec: v1alpha1.EvaluationUnitSpec{
 			EvaluationRef: v1alpha1.ObjectReference{Name: evalName},
 			Index:         index,
@@ -275,7 +272,7 @@ func settledUnit(evalName string, index int32) *v1alpha1.EvaluationUnit {
 
 func terminalEval(name string) *v1alpha1.Evaluation {
 	return &v1alpha1.Evaluation{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy"},
+		Name: name, Namespace: "patchy",
 		Spec: v1alpha1.EvaluationSpec{
 			Submitter: "dev",
 			Units: []v1alpha1.UnitPlan{{

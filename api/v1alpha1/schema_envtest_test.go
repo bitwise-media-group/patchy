@@ -59,7 +59,7 @@ func TestSchemaValidation(t *testing.T) {
 
 	t.Run("integration one-of rejects missing provider block", func(t *testing.T) {
 		bad := &patchyv1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: "no-block", Namespace: "default"},
+			Name: "no-block", Namespace: "default",
 			Spec: patchyv1.IntegrationSpec{
 				Provider:  patchyv1.IntegrationProviderGitHub,
 				SecretRef: &patchyv1.LocalSecretReference{Name: "s"},
@@ -72,7 +72,7 @@ func TestSchemaValidation(t *testing.T) {
 
 	t.Run("integration with matching block is accepted", func(t *testing.T) {
 		good := &patchyv1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: "gh", Namespace: "default"},
+			Name: "gh", Namespace: "default",
 			Spec: patchyv1.IntegrationSpec{
 				Provider:  patchyv1.IntegrationProviderGitHub,
 				SecretRef: &patchyv1.LocalSecretReference{Name: "s"},
@@ -89,7 +89,7 @@ func TestSchemaValidation(t *testing.T) {
 
 	t.Run("integration one-of rejects a mismatched provider block", func(t *testing.T) {
 		bad := &patchyv1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: "gcp-with-github-block", Namespace: "default"},
+			Name: "gcp-with-github-block", Namespace: "default",
 			Spec: patchyv1.IntegrationSpec{
 				Provider: patchyv1.IntegrationProviderGoogleCloud,
 				GitHub:   &patchyv1.GitHubIntegration{},
@@ -102,7 +102,7 @@ func TestSchemaValidation(t *testing.T) {
 
 	t.Run("google-cloud integration needs no secretRef", func(t *testing.T) {
 		good := &patchyv1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: "gcp", Namespace: "default"},
+			Name: "gcp", Namespace: "default",
 			Spec: patchyv1.IntegrationSpec{
 				Provider: patchyv1.IntegrationProviderGoogleCloud,
 				GoogleCloud: &patchyv1.GoogleCloudIntegration{
@@ -121,7 +121,7 @@ func TestSchemaValidation(t *testing.T) {
 
 	t.Run("github integration still requires a secretRef", func(t *testing.T) {
 		bad := &patchyv1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: "gh-no-secret", Namespace: "default"},
+			Name: "gh-no-secret", Namespace: "default",
 			Spec: patchyv1.IntegrationSpec{
 				Provider: patchyv1.IntegrationProviderGitHub,
 				GitHub:   &patchyv1.GitHubIntegration{},
@@ -134,7 +134,7 @@ func TestSchemaValidation(t *testing.T) {
 
 	t.Run("wiz integration requires its provider block and secretRef", func(t *testing.T) {
 		noBlock := &patchyv1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: "wiz-no-block", Namespace: "default"},
+			Name: "wiz-no-block", Namespace: "default",
 			Spec: patchyv1.IntegrationSpec{
 				Provider:  patchyv1.IntegrationProviderWiz,
 				SecretRef: &patchyv1.LocalSecretReference{Name: "s"},
@@ -144,7 +144,7 @@ func TestSchemaValidation(t *testing.T) {
 			t.Error("Create(wiz integration without wiz block) = nil, want CEL rejection")
 		}
 		noSecret := &patchyv1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: "wiz-no-secret", Namespace: "default"},
+			Name: "wiz-no-secret", Namespace: "default",
 			Spec: patchyv1.IntegrationSpec{
 				Provider: patchyv1.IntegrationProviderWiz,
 				Wiz:      &patchyv1.WizIntegration{Issues: &patchyv1.WizIssues{Enabled: true}},
@@ -154,7 +154,7 @@ func TestSchemaValidation(t *testing.T) {
 			t.Error("Create(wiz integration without secretRef) = nil, want CEL rejection")
 		}
 		good := &patchyv1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: "wiz", Namespace: "default"},
+			Name: "wiz", Namespace: "default",
 			Spec: patchyv1.IntegrationSpec{
 				Provider:  patchyv1.IntegrationProviderWiz,
 				SecretRef: &patchyv1.LocalSecretReference{Name: "s"},
@@ -175,7 +175,7 @@ func TestSchemaValidation(t *testing.T) {
 
 	t.Run("asset-inventory-only google-cloud integration is accepted", func(t *testing.T) {
 		good := &patchyv1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: "gcp-cai-only", Namespace: "default"},
+			Name: "gcp-cai-only", Namespace: "default",
 			Spec: patchyv1.IntegrationSpec{
 				Provider: patchyv1.IntegrationProviderGoogleCloud,
 				GoogleCloud: &patchyv1.GoogleCloudIntegration{
@@ -190,7 +190,7 @@ func TestSchemaValidation(t *testing.T) {
 			t.Errorf("Create(asset-inventory-only integration) = %v, want nil", err)
 		}
 		badScope := &patchyv1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: "gcp-bad-scope", Namespace: "default"},
+			Name: "gcp-bad-scope", Namespace: "default",
 			Spec: patchyv1.IntegrationSpec{
 				Provider: patchyv1.IntegrationProviderGoogleCloud,
 				GoogleCloud: &patchyv1.GoogleCloudIntegration{
@@ -220,7 +220,7 @@ func TestSchemaValidation(t *testing.T) {
 
 	t.Run("finding rejects an unknown phase and accepts a legal one", func(t *testing.T) {
 		f := &patchyv1.Finding{
-			ObjectMeta: metav1.ObjectMeta{Name: "finding-abc123-1", Namespace: "default"},
+			Name: "finding-abc123-1", Namespace: "default",
 			Spec: patchyv1.FindingSpec{
 				IntegrationRef: patchyv1.LocalObjectReference{Name: "gh"},
 				Source:         "github-code-scanning",
@@ -243,7 +243,7 @@ func TestSchemaValidation(t *testing.T) {
 
 	t.Run("investigation spec is immutable", func(t *testing.T) {
 		inv := &patchyv1.Investigation{
-			ObjectMeta: metav1.ObjectMeta{Name: "finding-abc123-1-inv-1", Namespace: "default"},
+			Name: "finding-abc123-1-inv-1", Namespace: "default",
 			Spec: patchyv1.InvestigationSpec{
 				FindingRef: patchyv1.ObjectReference{Name: "finding-abc123-1"},
 				Attempt:    1,
@@ -260,7 +260,7 @@ func TestSchemaValidation(t *testing.T) {
 
 	t.Run("rollup scope is immutable", func(t *testing.T) {
 		fr := &patchyv1.FindingRollup{
-			ObjectMeta: metav1.ObjectMeta{Name: "total", Namespace: "default"},
+			Name: "total", Namespace: "default",
 			Spec: patchyv1.FindingRollupSpec{
 				Scope: patchyv1.RollupScope{Type: patchyv1.ScopeTotal},
 			},
@@ -309,7 +309,7 @@ func testBackfillRequestSchema(ctx context.Context, t *testing.T, c client.Clien
 	t.Helper()
 	req := func(name string, via patchyv1.BackfillVia) *patchyv1.BackfillRequest {
 		return &patchyv1.BackfillRequest{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			Name: name, Namespace: "default",
 			Spec: patchyv1.BackfillRequestSpec{
 				IntegrationRef: patchyv1.LocalObjectReference{Name: "gh"},
 				RequestedBy:    "dev@example.com",
@@ -374,7 +374,7 @@ func testUserAuthorizationSchema(ctx context.Context, t *testing.T, c client.Cli
 	t.Helper()
 	integ := func(name, clientID string) *patchyv1.Integration {
 		return &patchyv1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			Name: name, Namespace: "default",
 			Spec: patchyv1.IntegrationSpec{
 				Provider:  patchyv1.IntegrationProviderGitHub,
 				SecretRef: &patchyv1.LocalSecretReference{Name: "s"},
@@ -415,8 +415,8 @@ func testEvaluationSchema(ctx context.Context, t *testing.T, c client.Client) {
 	t.Helper()
 	eval := func(name string, units []patchyv1.UnitPlan) *patchyv1.Evaluation {
 		return &patchyv1.Evaluation{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
-			Spec:       patchyv1.EvaluationSpec{Submitter: "dev@example.com", Units: units},
+			Name: name, Namespace: "default",
+			Spec: patchyv1.EvaluationSpec{Submitter: "dev@example.com", Units: units},
 		}
 	}
 	good := eval("eval-ok", []patchyv1.UnitPlan{evalUnitPlan()})
@@ -452,7 +452,7 @@ func testEvaluationSchema(ctx context.Context, t *testing.T, c client.Client) {
 func testEvaluationUnitSchema(ctx context.Context, t *testing.T, c client.Client) {
 	t.Helper()
 	unit := &patchyv1.EvaluationUnit{
-		ObjectMeta: metav1.ObjectMeta{Name: "eval-ok-u000", Namespace: "default"},
+		Name: "eval-ok-u000", Namespace: "default",
 		Spec: patchyv1.EvaluationUnitSpec{
 			EvaluationRef: patchyv1.ObjectReference{Name: "eval-ok"},
 			Index:         0,
@@ -488,8 +488,8 @@ func testGenericIntegrationSchema(ctx context.Context, t *testing.T, c client.Cl
 	t.Helper()
 	generic := func(name string, spec patchyv1.IntegrationSpec) *patchyv1.Integration {
 		return &patchyv1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
-			Spec:       spec,
+			Name: name, Namespace: "default",
+			Spec: spec,
 		}
 	}
 	block := &patchyv1.GenericIntegration{
@@ -545,7 +545,7 @@ func testProxySchema(ctx context.Context, t *testing.T, c client.Client) {
 	t.Helper()
 	forge := func(name, proxyURL string) *patchyv1.Forge {
 		return &patchyv1.Forge{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			Name: name, Namespace: "default",
 			Spec: patchyv1.ForgeSpec{
 				Provider:  patchyv1.ForgeProviderGitHub,
 				Proxy:     &patchyv1.ProxyConfig{URL: proxyURL},
@@ -555,7 +555,7 @@ func testProxySchema(ctx context.Context, t *testing.T, c client.Client) {
 	}
 	integration := func(name, proxyURL string) *patchyv1.Integration {
 		return &patchyv1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			Name: name, Namespace: "default",
 			Spec: patchyv1.IntegrationSpec{
 				Provider:  patchyv1.IntegrationProviderGitHub,
 				SecretRef: &patchyv1.LocalSecretReference{Name: "s"},
@@ -597,7 +597,7 @@ func testAWSIntegrationSchema(ctx context.Context, t *testing.T, c client.Client
 	t.Helper()
 	aws := func(name string, rt *patchyv1.AWSResourceTags) *patchyv1.Integration {
 		return &patchyv1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			Name: name, Namespace: "default",
 			Spec: patchyv1.IntegrationSpec{
 				Provider: patchyv1.IntegrationProviderAWS,
 				AWS:      &patchyv1.AWSIntegration{ResourceTags: rt},
@@ -643,7 +643,7 @@ func testAWSIntegrationSchema(ctx context.Context, t *testing.T, c client.Client
 func testAzureIntegrationSchema(ctx context.Context, t *testing.T, c client.Client) {
 	t.Helper()
 	good := &patchyv1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: "azure", Namespace: "default"},
+		Name: "azure", Namespace: "default",
 		Spec: patchyv1.IntegrationSpec{
 			Provider: patchyv1.IntegrationProviderAzure,
 			Azure: &patchyv1.AzureIntegration{
@@ -658,7 +658,7 @@ func testAzureIntegrationSchema(ctx context.Context, t *testing.T, c client.Clie
 		t.Errorf("Create(valid azure integration) = %v, want nil", err)
 	}
 	noBlock := &patchyv1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: "azure-no-block", Namespace: "default"},
+		Name: "azure-no-block", Namespace: "default",
 		Spec: patchyv1.IntegrationSpec{
 			Provider: patchyv1.IntegrationProviderAzure,
 		},
@@ -667,7 +667,7 @@ func testAzureIntegrationSchema(ctx context.Context, t *testing.T, c client.Clie
 		t.Error("Create(azure integration without azure block) = nil, want CEL rejection")
 	}
 	strayBlock := &patchyv1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: "azure-stray-block", Namespace: "default"},
+		Name: "azure-stray-block", Namespace: "default",
 		Spec: patchyv1.IntegrationSpec{
 			Provider: patchyv1.IntegrationProviderGoogleCloud,
 			GoogleCloud: &patchyv1.GoogleCloudIntegration{

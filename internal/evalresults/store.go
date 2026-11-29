@@ -51,18 +51,16 @@ func Persist(ctx context.Context, c client.Client, namespace string, labels map[
 
 	yes := true
 	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      NameFor(owner.GetName()),
-			Namespace: namespace,
-			Labels:    labels,
-			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: gvk.APIVersion,
-				Kind:       gvk.Kind,
-				Name:       owner.GetName(),
-				UID:        owner.GetUID(),
-				Controller: &yes,
-			}},
-		},
+		Name:      NameFor(owner.GetName()),
+		Namespace: namespace,
+		Labels:    labels,
+		OwnerReferences: []metav1.OwnerReference{{
+			APIVersion: gvk.APIVersion,
+			Kind:       gvk.Kind,
+			Name:       owner.GetName(),
+			UID:        owner.GetUID(),
+			Controller: &yes,
+		}},
 		BinaryData: map[string][]byte{DataKey: buf.Bytes()},
 	}
 	if err := c.Create(ctx, cm); err != nil {

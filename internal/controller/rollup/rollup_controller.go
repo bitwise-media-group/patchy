@@ -477,12 +477,10 @@ func (r *Reconciler) applyScope(
 		err := r.Get(ctx, types.NamespacedName{Namespace: r.Namespace, Name: name}, &cur)
 		if kerrors.IsNotFound(err) {
 			cur = v1alpha1.FindingRollup{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      name,
-					Namespace: r.Namespace,
-					Labels:    map[string]string{v1alpha1.LabelScope: string(scope.Type)},
-				},
-				Spec: v1alpha1.FindingRollupSpec{Scope: scope},
+				Name:      name,
+				Namespace: r.Namespace,
+				Labels:    map[string]string{v1alpha1.LabelScope: string(scope.Type)},
+				Spec:      v1alpha1.FindingRollupSpec{Scope: scope},
 			}
 			if err := r.Create(ctx, &cur); err != nil && !kerrors.IsAlreadyExists(err) {
 				return fmt.Errorf("create rollup %s: %w", name, err)

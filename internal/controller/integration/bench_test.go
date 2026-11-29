@@ -22,7 +22,6 @@ import (
 	"testing"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -42,7 +41,7 @@ var benchSweep = []int{1_000, 10_000, 100_000}
 // accumulation, not tracker selection).
 func loadgenIntegration() *v1alpha1.Integration {
 	return &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: loadgen.IntegrationName, Namespace: loadgen.Namespace},
+		Name: loadgen.IntegrationName, Namespace: loadgen.Namespace,
 		Spec: v1alpha1.IntegrationSpec{
 			Provider: v1alpha1.IntegrationProviderGitHub,
 			GitHub: &v1alpha1.GitHubIntegration{

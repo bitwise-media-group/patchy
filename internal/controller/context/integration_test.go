@@ -20,7 +20,7 @@ import (
 
 func caiIntegration(name, scope string) *v1alpha1.Integration {
 	return &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy"},
+		Name: name, Namespace: "patchy",
 		Spec: v1alpha1.IntegrationSpec{
 			Provider: v1alpha1.IntegrationProviderGoogleCloud,
 			GoogleCloud: &v1alpha1.GoogleCloudIntegration{
@@ -75,7 +75,7 @@ func TestAssetConfigSourceAmbiguous(t *testing.T) {
 
 func awsIntegration(name string, rt *v1alpha1.AWSResourceTags) *v1alpha1.Integration {
 	return &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy"},
+		Name: name, Namespace: "patchy",
 		Spec: v1alpha1.IntegrationSpec{
 			Provider: v1alpha1.IntegrationProviderAWS,
 			AWS:      &v1alpha1.AWSIntegration{ResourceTags: rt},
@@ -135,7 +135,7 @@ func TestAWSTagsConfigSourceNoIntegration(t *testing.T) {
 
 func azureIntegration(name string, rt *v1alpha1.AzureResourceTags) *v1alpha1.Integration {
 	return &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy"},
+		Name: name, Namespace: "patchy",
 		Spec: v1alpha1.IntegrationSpec{
 			Provider: v1alpha1.IntegrationProviderAzure,
 			Azure:    &v1alpha1.AzureIntegration{ResourceTags: rt},
@@ -179,7 +179,7 @@ func TestAzureTagsConfigSourceNoIntegration(t *testing.T) {
 
 func genericIntegration(name, url string) *v1alpha1.Integration {
 	return &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy"},
+		Name: name, Namespace: "patchy",
 		Spec: v1alpha1.IntegrationSpec{
 			Provider:  v1alpha1.IntegrationProviderGeneric,
 			SecretRef: &v1alpha1.LocalSecretReference{Name: name + "-creds"},
@@ -207,8 +207,8 @@ func TestGenericEnhancerConfigSource(t *testing.T) {
 			enhanceOff,
 			caiIntegration("gcp", "organizations/123"),
 			&corev1.Secret{
-				ObjectMeta: metav1.ObjectMeta{Name: "warehouse-creds", Namespace: "patchy"},
-				Data:       map[string][]byte{"webhookSecret": []byte("wh-secret")},
+				Name: "warehouse-creds", Namespace: "patchy",
+				Data: map[string][]byte{"webhookSecret": []byte("wh-secret")},
 			},
 			// cmdb's Secret is absent. The config must still list it,
 			// secret-less, so the failure stays attributed.

@@ -506,14 +506,14 @@ func (r *UnitReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			return nil
 		}
 		return []ctrl.Request{
-			{NamespacedName: types.NamespacedName{Namespace: r.Namespace, Name: owner}},
-			{NamespacedName: types.NamespacedName{Namespace: r.Namespace, Name: schedulerRequest}},
+			{Namespace: r.Namespace, Name: owner},
+			{Namespace: r.Namespace, Name: schedulerRequest},
 		}
 	})
 	mapSelf := handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []ctrl.Request {
 		return []ctrl.Request{
-			{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: obj.GetName()}},
-			{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: schedulerRequest}},
+			{Namespace: obj.GetNamespace(), Name: obj.GetName()},
+			{Namespace: obj.GetNamespace(), Name: schedulerRequest},
 		}
 	})
 	return ctrl.NewControllerManagedBy(mgr).

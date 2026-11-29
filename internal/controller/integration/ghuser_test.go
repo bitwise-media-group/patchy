@@ -127,7 +127,7 @@ func userFixture(t *testing.T, gh *fakeGitHubUser) *GitHubUser {
 	base := gh.srv.URL
 	integ := func(name string, mutate func(*v1alpha1.Integration)) *v1alpha1.Integration {
 		i := &v1alpha1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy", Generation: 1},
+			Name: name, Namespace: "patchy", Generation: 1,
 			Spec: v1alpha1.IntegrationSpec{
 				Provider:  v1alpha1.IntegrationProviderGitHub,
 				SecretRef: &v1alpha1.LocalSecretReference{Name: "app"},
@@ -149,14 +149,14 @@ func userFixture(t *testing.T, gh *fakeGitHubUser) *GitHubUser {
 		integ("gh-plain", func(i *v1alpha1.Integration) { i.Spec.GitHub.UserAuthorization = nil }),
 		integ("gh-pat", func(i *v1alpha1.Integration) { i.Spec.SecretRef.Name = "pat" }),
 		&corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "patchy"},
+			Name: "app", Namespace: "patchy",
 			Data: map[string][]byte{
 				"appID": []byte("1"), "privateKey": accessPrivateKey(t), "clientSecret": []byte("oauth-secret"),
 			},
 		},
 		&corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: "pat", Namespace: "patchy"},
-			Data:       map[string][]byte{"token": []byte("pat")},
+			Name: "pat", Namespace: "patchy",
+			Data: map[string][]byte{"token": []byte("pat")},
 		},
 	}
 	c := fake.NewClientBuilder().WithScheme(kube.Scheme()).WithObjects(objs...).Build()

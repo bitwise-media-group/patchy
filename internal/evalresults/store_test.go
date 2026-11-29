@@ -31,7 +31,7 @@ func TestPersistLoadRoundTrip(t *testing.T) {
 	c := newClient(t).Build()
 	ctx := context.Background()
 	unit := &v1alpha1.EvaluationUnit{
-		ObjectMeta: metav1.ObjectMeta{Name: "eval-1-u000", Namespace: "patchy", UID: "uid-1"},
+		Name: "eval-1-u000", Namespace: "patchy", UID: "uid-1",
 	}
 	gvk := metav1.TypeMeta{APIVersion: v1alpha1.GroupVersion.String(), Kind: "EvaluationUnit"}
 	entry := []byte(`{"schema":5,"cases":[{"id":"a","pass":true}]}`)
@@ -68,7 +68,7 @@ func TestPersistLoadRoundTrip(t *testing.T) {
 
 func TestPersistEmptyEntryIsNil(t *testing.T) {
 	c := newClient(t).Build()
-	unit := &v1alpha1.EvaluationUnit{ObjectMeta: metav1.ObjectMeta{Name: "u", Namespace: "patchy"}}
+	unit := &v1alpha1.EvaluationUnit{Name: "u", Namespace: "patchy"}
 	gvk := metav1.TypeMeta{APIVersion: v1alpha1.GroupVersion.String(), Kind: "EvaluationUnit"}
 	ref, err := Persist(context.Background(), c, "patchy", nil, unit, gvk, nil)
 	if err != nil || ref != nil {

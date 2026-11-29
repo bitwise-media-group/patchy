@@ -157,8 +157,8 @@ func statusFixtures(t *testing.T, cl *cluster) (awaiting, suspendable *v1alpha1.
 			st.PhaseTimes = []v1alpha1.PhaseTime{{Phase: v1alpha1.PhaseOpened, At: now}}
 		})
 	rollup := &v1alpha1.FindingRollup{
-		ObjectMeta: metav1.ObjectMeta{Name: "total", Namespace: namespace},
-		Spec:       v1alpha1.FindingRollupSpec{Scope: v1alpha1.RollupScope{Type: v1alpha1.ScopeTotal}},
+		Name: "total", Namespace: namespace,
+		Spec: v1alpha1.FindingRollupSpec{Scope: v1alpha1.RollupScope{Type: v1alpha1.ScopeTotal}},
 	}
 	if err := cl.client.Create(ctx, rollup); err != nil {
 		t.Fatal(err)
@@ -301,8 +301,8 @@ func statusCheckActions(t *testing.T, cl *cluster, base, awaiting, suspendable s
 	go func() {
 		scanner := bufio.NewScanner(sseResp.Body)
 		for scanner.Scan() {
-			if strings.HasPrefix(scanner.Text(), "event: ") {
-				events <- strings.TrimPrefix(scanner.Text(), "event: ")
+			if after, ok := strings.CutPrefix(scanner.Text(), "event: "); ok {
+				events <- after
 			}
 		}
 	}()
@@ -481,12 +481,10 @@ func fabricateTranscript(t *testing.T, cl *cluster, finding string) {
 	t.Helper()
 	ctx := context.Background()
 	inv := &v1alpha1.Investigation{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: finding + "-inv-1", Namespace: namespace,
-			// The finding label is how the detail projection finds child runs;
-			// the real controllers stamp it on every child.
-			Labels: map[string]string{v1alpha1.LabelFinding: finding},
-		},
+		Name: finding + "-inv-1", Namespace: namespace,
+		// The finding label is how the detail projection finds child runs;
+		// the real controllers stamp it on every child.
+		Labels: map[string]string{v1alpha1.LabelFinding: finding},
 		Spec: v1alpha1.InvestigationSpec{
 			FindingRef: v1alpha1.ObjectReference{Name: finding}, Attempt: 1,
 		},
@@ -527,10 +525,8 @@ func fabricateLongTranscript(t *testing.T, cl *cluster, finding string, n int) *
 	t.Helper()
 	ctx := context.Background()
 	inv := &v1alpha1.Investigation{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: finding + "-inv-1", Namespace: namespace,
-			Labels: map[string]string{v1alpha1.LabelFinding: finding},
-		},
+		Name: finding + "-inv-1", Namespace: namespace,
+		Labels: map[string]string{v1alpha1.LabelFinding: finding},
 		Spec: v1alpha1.InvestigationSpec{
 			FindingRef: v1alpha1.ObjectReference{Name: finding}, Attempt: 1,
 		},
@@ -587,9 +583,9 @@ func fetchTranscript(t *testing.T, url, lastEventID string) []statusTurn {
 
 	var turns []statusTurn
 	ended := false
-	for _, block := range strings.Split(string(body), "\n\n") {
+	for block := range strings.SplitSeq(string(body), "\n\n") {
 		var event, data string
-		for _, line := range strings.Split(block, "\n") {
+		for line := range strings.SplitSeq(block, "\n") {
 			switch {
 			case strings.HasPrefix(line, "event: "):
 				event = strings.TrimPrefix(line, "event: ")

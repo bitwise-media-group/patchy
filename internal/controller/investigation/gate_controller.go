@@ -136,13 +136,11 @@ func (r *GateReconciler) ensureRepository(ctx context.Context, fnd *v1alpha1.Fin
 	err := r.Get(ctx, types.NamespacedName{Namespace: fnd.Namespace, Name: name}, &repo)
 	if kerrors.IsNotFound(err) {
 		repo = v1alpha1.Repository{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      name,
-				Namespace: fnd.Namespace,
-				Labels:    map[string]string{v1alpha1.LabelFinding: fnd.Name},
-				OwnerReferences: []metav1.OwnerReference{
-					*metav1.NewControllerRef(fnd, v1alpha1.GroupVersion.WithKind("Finding")),
-				},
+			Name:      name,
+			Namespace: fnd.Namespace,
+			Labels:    map[string]string{v1alpha1.LabelFinding: fnd.Name},
+			OwnerReferences: []metav1.OwnerReference{
+				*metav1.NewControllerRef(fnd, v1alpha1.GroupVersion.WithKind("Finding")),
 			},
 			Spec: v1alpha1.RepositorySpec{
 				URL: fnd.Spec.Repository.URL,
@@ -173,27 +171,25 @@ func (r *GateReconciler) openInvestigation(ctx context.Context, fnd *v1alpha1.Fi
 	attempt := fnd.Status.Attempts.Investigation + 1
 	name := fmt.Sprintf("%s-inv-%d", fnd.Name, attempt)
 	inv := &v1alpha1.Investigation{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: fnd.Namespace,
-			Labels: map[string]string{
-				v1alpha1.LabelFinding:  fnd.Name,
-				v1alpha1.LabelAttempt:  fmt.Sprintf("%d", attempt),
-				v1alpha1.LabelSeverity: string(fnd.Spec.Severity),
-			},
-			Annotations: map[string]string{
-				v1alpha1.AnnotationRepo: fnd.Spec.Repository.Name,
-			},
-			Finalizers: []string{
-				v1alpha1.FinalizerJobs,
-				v1alpha1.FinalizerRollupTotal,
-				v1alpha1.FinalizerRollupRepository,
-				v1alpha1.FinalizerRollupHarness,
-				v1alpha1.FinalizerRollupModel,
-			},
-			OwnerReferences: []metav1.OwnerReference{
-				*metav1.NewControllerRef(fnd, v1alpha1.GroupVersion.WithKind("Finding")),
-			},
+		Name:      name,
+		Namespace: fnd.Namespace,
+		Labels: map[string]string{
+			v1alpha1.LabelFinding:  fnd.Name,
+			v1alpha1.LabelAttempt:  fmt.Sprintf("%d", attempt),
+			v1alpha1.LabelSeverity: string(fnd.Spec.Severity),
+		},
+		Annotations: map[string]string{
+			v1alpha1.AnnotationRepo: fnd.Spec.Repository.Name,
+		},
+		Finalizers: []string{
+			v1alpha1.FinalizerJobs,
+			v1alpha1.FinalizerRollupTotal,
+			v1alpha1.FinalizerRollupRepository,
+			v1alpha1.FinalizerRollupHarness,
+			v1alpha1.FinalizerRollupModel,
+		},
+		OwnerReferences: []metav1.OwnerReference{
+			*metav1.NewControllerRef(fnd, v1alpha1.GroupVersion.WithKind("Finding")),
 		},
 		Spec: v1alpha1.InvestigationSpec{
 			FindingRef:    v1alpha1.ObjectReference{Name: fnd.Name, UID: fnd.UID},
@@ -321,9 +317,8 @@ func (r *GateReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		}
 		out := make([]ctrl.Request, 0, len(findings.Items))
 		for i := range findings.Items {
-			out = append(out, ctrl.Request{NamespacedName: types.NamespacedName{
-				Namespace: findings.Items[i].Namespace, Name: findings.Items[i].Name,
-			}})
+			out = append(out, ctrl.Request{
+				Namespace: findings.Items[i].Namespace, Name: findings.Items[i].Name})
 		}
 		return out
 	})
@@ -332,7 +327,7 @@ func (r *GateReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		if name == "" {
 			return nil
 		}
-		return []ctrl.Request{{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: name}}}
+		return []ctrl.Request{{Namespace: obj.GetNamespace(), Name: name}}
 	})
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.Finding{}).

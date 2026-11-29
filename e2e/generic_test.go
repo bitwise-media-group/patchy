@@ -18,7 +18,6 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -330,14 +329,14 @@ func seedGenericIntegrations(t *testing.T, cl *cluster, extURL string) {
 	ctx := t.Context()
 	for name, secret := range map[string]string{"warehouse": warehouseSecret, "cmdb": cmdbSecret} {
 		if err := cl.client.Create(ctx, &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: "patchy-" + name, Namespace: namespace},
+			Name: "patchy-" + name, Namespace: namespace,
 			StringData: map[string]string{"webhookSecret": secret},
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := cl.client.Create(ctx, &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: "warehouse", Namespace: namespace},
+		Name: "warehouse", Namespace: namespace,
 		Spec: v1alpha1.IntegrationSpec{
 			Provider:  v1alpha1.IntegrationProviderGeneric,
 			SecretRef: &v1alpha1.LocalSecretReference{Name: "patchy-warehouse"},
@@ -353,7 +352,7 @@ func seedGenericIntegrations(t *testing.T, cl *cluster, extURL string) {
 		t.Fatal(err)
 	}
 	if err := cl.client.Create(ctx, &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: "cmdb", Namespace: namespace},
+		Name: "cmdb", Namespace: namespace,
 		Spec: v1alpha1.IntegrationSpec{
 			Provider:  v1alpha1.IntegrationProviderGeneric,
 			SecretRef: &v1alpha1.LocalSecretReference{Name: "patchy-cmdb"},

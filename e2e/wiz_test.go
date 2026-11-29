@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
@@ -194,13 +193,13 @@ func seedWizIntegration(t *testing.T, cl *cluster) {
 	t.Helper()
 	ctx := t.Context()
 	if err := cl.client.Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "patchy-wiz", Namespace: namespace},
+		Name: "patchy-wiz", Namespace: namespace,
 		StringData: map[string]string{"webhookToken": wizWebhookToken},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := cl.client.Create(ctx, &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: "wiz", Namespace: namespace},
+		Name: "wiz", Namespace: namespace,
 		Spec: v1alpha1.IntegrationSpec{
 			Provider:  v1alpha1.IntegrationProviderWiz,
 			SecretRef: &v1alpha1.LocalSecretReference{Name: "patchy-wiz"},

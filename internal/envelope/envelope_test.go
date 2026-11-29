@@ -15,12 +15,10 @@ func testEvent() Event {
 		Repo:    "acme/shop",
 		Finding: "finding-abc123def0-1",
 		Investigation: &Investigation{
-			Stage: Stage{
-				Outcome: OutcomeOK, Harness: "claude", Model: "claude-sonnet-5",
-				SessionID: "a1b2c3d4-0000-0000-0000-000000000000", NumTurns: 9,
-				Usage:          Usage{InputTokens: 1200, OutputTokens: 5600, CostUSD: 0.42},
-				ElapsedSeconds: 93.1,
-			},
+			Outcome: OutcomeOK, Harness: "claude", Model: "claude-sonnet-5",
+			SessionID: "a1b2c3d4-0000-0000-0000-000000000000", NumTurns: 9,
+			Usage:                Usage{InputTokens: 1200, OutputTokens: 5600, CostUSD: 0.42},
+			ElapsedSeconds:       93.1,
 			ReportMarkdown:       "report",
 			Exploitability:       AnalysisResult{Rating: "high", Summary: "reachable from the request path"},
 			Likelihood:           AnalysisResult{Rating: "medium", Summary: "requires authenticated caller"},
@@ -99,7 +97,7 @@ func TestRemediationChangesetRoundTrip(t *testing.T) {
 		Repo:    "acme/shop",
 		Finding: "finding-abc123def0-1",
 		Remediation: &Remediation{
-			Stage:   Stage{Outcome: OutcomeOK, Harness: "claude", Model: "claude-sonnet-5"},
+			Outcome: OutcomeOK, Harness: "claude", Model: "claude-sonnet-5",
 			Success: true,
 			Branch:  "patchy/finding-abc123def0-1",
 			Changeset: &Changeset{

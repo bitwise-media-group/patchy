@@ -39,7 +39,7 @@ type qFinding struct {
 func (q qFinding) build() *v1alpha1.Finding {
 	at := metav1.NewTime(testClock.Add(-q.ago))
 	f := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Name: q.name, Namespace: "patchy", CreationTimestamp: at},
+		Name: q.name, Namespace: "patchy", CreationTimestamp: at,
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			Title:          q.title,

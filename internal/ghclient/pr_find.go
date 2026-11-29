@@ -15,9 +15,9 @@ import (
 // between push and status write must not open a duplicate).
 func (c *Client) FindPRByHead(ctx context.Context, repo Repo, branch string) (*PR, error) {
 	prs, _, err := c.gh.PullRequests.List(ctx, repo.Owner, repo.Name, &github.PullRequestListOptions{
-		State:       "open",
-		Head:        repo.Owner + ":" + branch,
-		ListOptions: github.ListOptions{PerPage: 1},
+		State:   "open",
+		Head:    repo.Owner + ":" + branch,
+		PerPage: 1,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("ghclient: find PR by head %s in %s: %w", branch, repo, err)

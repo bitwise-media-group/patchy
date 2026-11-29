@@ -267,11 +267,9 @@ func (s *Server) createBackfill(ctx context.Context, nb newBackfill) (*v1alpha1.
 		via = "" // the default; keeps direct and status-page requests alike
 	}
 	bfr := &v1alpha1.BackfillRequest{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace:    s.namespace,
-			GenerateName: "backfill-",
-			Labels:       map[string]string{backfillIntegrationLabel: nb.integration},
-		},
+		Namespace:    s.namespace,
+		GenerateName: "backfill-",
+		Labels:       map[string]string{backfillIntegrationLabel: nb.integration},
 		Spec: v1alpha1.BackfillRequestSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: nb.integration},
 			RequestedBy:    nb.by,

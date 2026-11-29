@@ -113,10 +113,9 @@ func (a *Agent) prepare() error {
 
 // remediate runs stage 2 and packages the changeset.
 func (a *Agent) remediate(ctx context.Context, params remediationParams) *envelope.Remediation {
-	ev := &envelope.Remediation{Stage: envelope.Stage{
+	ev := &envelope.Remediation{
 		Harness: a.cfg.RemediateHarness,
-		Model:   a.cfg.RemediateModel,
-	}}
+		Model:   a.cfg.RemediateModel}
 
 	h, ok := harness.ByID(a.cfg.RemediateHarness)
 	if !ok {
@@ -392,10 +391,9 @@ func budgetWatcher(h harness.Harness, budget int) func([]byte) (bool, string) {
 // payload. It parses the investigation contract and never decides
 // continuation; the controller routes on the verdict.
 func (a *Agent) investigate(ctx context.Context) *envelope.Investigation {
-	ev := &envelope.Investigation{Stage: envelope.Stage{
+	ev := &envelope.Investigation{
 		Harness: a.cfg.InvestigateHarness,
-		Model:   a.cfg.InvestigateModel,
-	}}
+		Model:   a.cfg.InvestigateModel}
 
 	h, ok := harness.ByID(a.cfg.InvestigateHarness)
 	if !ok {

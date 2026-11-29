@@ -39,7 +39,7 @@ func (f *fakeGraph) Resources(_ context.Context, query armresourcegraph.QueryReq
 		return armresourcegraph.ClientResourcesResponse{}, f.err
 	}
 	return armresourcegraph.ClientResourcesResponse{
-		QueryResponse: armresourcegraph.QueryResponse{Data: f.rows},
+		Data: f.rows,
 	}, nil
 }
 

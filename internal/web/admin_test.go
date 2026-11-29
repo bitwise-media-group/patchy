@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -21,7 +20,7 @@ import (
 // testIntegration is a minimal github Integration.
 func testIntegration(name string, mutate ...func(*v1alpha1.Integration)) *v1alpha1.Integration {
 	i := &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy"},
+		Name: name, Namespace: "patchy",
 		Spec: v1alpha1.IntegrationSpec{
 			Provider:  v1alpha1.IntegrationProviderGitHub,
 			SecretRef: &v1alpha1.LocalSecretReference{Name: "creds"},
@@ -87,7 +86,7 @@ func TestHandleAdminReplayNoIntegration(t *testing.T) {
 }
 
 func TestHandleAdminReset(t *testing.T) {
-	inv := &v1alpha1.Investigation{ObjectMeta: metav1.ObjectMeta{Name: "inv-1", Namespace: "patchy"}}
+	inv := &v1alpha1.Investigation{Name: "inv-1", Namespace: "patchy"}
 	rollup := testRollup("total", "", "total")
 	s := testServer(t, fullFinding(), inv, rollup, testIntegration("gh"))
 	s.auth, s.granter = stubAuth{id: operator}, stubGranter{grants: allGrants()}
@@ -125,7 +124,7 @@ func TestHandleAdminReset(t *testing.T) {
 }
 
 func TestHandleAdminResetNoIntegrationFallsBack(t *testing.T) {
-	inv := &v1alpha1.Investigation{ObjectMeta: metav1.ObjectMeta{Name: "inv-1", Namespace: "patchy"}}
+	inv := &v1alpha1.Investigation{Name: "inv-1", Namespace: "patchy"}
 	s := testServer(t, fullFinding(), inv, testRollup("total", "", "total"))
 	s.auth, s.granter = stubAuth{id: operator}, stubGranter{grants: allGrants()}
 

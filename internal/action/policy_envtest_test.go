@@ -74,12 +74,11 @@ func startPolicyEnv(t *testing.T) *policyEnv {
 	}
 	ctx := t.Context()
 
-	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
+	ns := &corev1.Namespace{
 		Name: policyNamespace,
 		// The binding selects the namespace by this label, which kubelet-free
 		// envtest does not add automatically.
-		Labels: map[string]string{"kubernetes.io/metadata.name": policyNamespace},
-	}}
+		Labels: map[string]string{"kubernetes.io/metadata.name": policyNamespace}}
 	if err := admin.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
 		t.Fatalf("create namespace: %v", err)
 	}
@@ -164,16 +163,16 @@ func (e *policyEnv) userClient(t *testing.T, username string, verbs ...string) c
 		Verbs: append([]string{"get", "list", "update", "patch"}, verbs...),
 	}}
 	role := &rbacv1.Role{
-		ObjectMeta: metav1.ObjectMeta{Name: "role-" + safe, Namespace: policyNamespace},
-		Rules:      rules,
+		Name: "role-" + safe, Namespace: policyNamespace,
+		Rules: rules,
 	}
 	if err := e.admin.Create(ctx, role); err != nil && !apierrors.IsAlreadyExists(err) {
 		t.Fatalf("create role: %v", err)
 	}
 	binding := &rbacv1.RoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "bind-" + safe, Namespace: policyNamespace},
-		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: role.Name},
-		Subjects:   []rbacv1.Subject{{Kind: "User", APIGroup: rbacv1.GroupName, Name: username}},
+		Name: "bind-" + safe, Namespace: policyNamespace,
+		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: role.Name},
+		Subjects: []rbacv1.Subject{{Kind: "User", APIGroup: rbacv1.GroupName, Name: username}},
 	}
 	if err := e.admin.Create(ctx, binding); err != nil && !apierrors.IsAlreadyExists(err) {
 		t.Fatalf("create rolebinding: %v", err)
@@ -194,13 +193,11 @@ func (e *policyEnv) seed(t *testing.T, name string, phase v1alpha1.Phase) *v1alp
 	t.Helper()
 	ctx := t.Context()
 	f := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: policyNamespace,
-			Labels:    map[string]string{v1alpha1.LabelSeverity: "high"},
-			Finalizers: []string{
-				v1alpha1.FinalizerRollupTotal,
-			},
+		Name:      name,
+		Namespace: policyNamespace,
+		Labels:    map[string]string{v1alpha1.LabelSeverity: "high"},
+		Finalizers: []string{
+			v1alpha1.FinalizerRollupTotal,
 		},
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
@@ -218,7 +215,7 @@ func (e *policyEnv) seed(t *testing.T, name string, phase v1alpha1.Phase) *v1alp
 		t.Fatalf("seed status %s: %v", name, err)
 	}
 	t.Cleanup(func() {
-		cur := &v1alpha1.Finding{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: policyNamespace}}
+		cur := &v1alpha1.Finding{Name: name, Namespace: policyNamespace}
 		_ = e.admin.Patch(context.Background(), cur, client.RawPatch(
 			"application/merge-patch+json", []byte(`{"metadata":{"finalizers":null}}`)))
 		_ = e.admin.Delete(context.Background(), cur)
@@ -390,7 +387,7 @@ func TestPolicyCannotBeBypassedByPatch(t *testing.T) {
 	user := env.userClient(t, "patcher@acme.test", action.VerbSuspend)
 
 	target := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Name: "patch-target", Namespace: policyNamespace},
+		Name: "patch-target", Namespace: policyNamespace,
 	}
 	patch := []byte(`{"spec":{"approval":{"by":"patcher@acme.test","at":"2026-07-24T12:00:00Z"}}}`)
 	err := user.Patch(t.Context(), target, client.RawPatch("application/merge-patch+json", patch))
@@ -409,7 +406,7 @@ func TestPolicyCoversCreate(t *testing.T) {
 	user := env.userClient(t, "creator@acme.test", action.VerbSuspend, "create")
 
 	f := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Name: "forged", Namespace: policyNamespace},
+		Name: "forged", Namespace: policyNamespace,
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			Source:         "github-code-scanning",

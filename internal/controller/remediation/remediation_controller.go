@@ -600,14 +600,14 @@ func (r *RemediationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			return nil
 		}
 		return []ctrl.Request{
-			{NamespacedName: types.NamespacedName{Namespace: r.Namespace, Name: owner}},
-			{NamespacedName: types.NamespacedName{Namespace: r.Namespace, Name: remSchedulerRequest}},
+			{Namespace: r.Namespace, Name: owner},
+			{Namespace: r.Namespace, Name: remSchedulerRequest},
 		}
 	})
 	mapSelf := handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []ctrl.Request {
 		return []ctrl.Request{
-			{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: obj.GetName()}},
-			{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: remSchedulerRequest}},
+			{Namespace: obj.GetNamespace(), Name: obj.GetName()},
+			{Namespace: obj.GetNamespace(), Name: remSchedulerRequest},
 		}
 	})
 	return ctrl.NewControllerManagedBy(mgr).

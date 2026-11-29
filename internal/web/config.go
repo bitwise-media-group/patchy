@@ -438,8 +438,7 @@ func (s *Server) authorizeBackfill(w http.ResponseWriter, r *http.Request) (*aut
 
 // writeBackfillError answers a failed createBackfill.
 func (s *Server) writeBackfillError(w http.ResponseWriter, r *http.Request, name string, err error) {
-	var se *statusError
-	if errors.As(err, &se) {
+	if se, ok := errors.AsType[*statusError](err); ok {
 		http.Error(w, se.msg, se.code)
 		return
 	}

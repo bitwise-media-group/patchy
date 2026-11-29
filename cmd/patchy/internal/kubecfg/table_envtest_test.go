@@ -10,7 +10,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
@@ -54,7 +53,7 @@ func startTableEnv(t *testing.T) (*kubecfg.Env, client.Client) {
 	if err != nil {
 		t.Fatalf("build client: %v", err)
 	}
-	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: tableNamespace}}
+	ns := &corev1.Namespace{Name: tableNamespace}
 	if err := c.Create(t.Context(), ns); err != nil && !apierrors.IsAlreadyExists(err) {
 		t.Fatalf("create namespace: %v", err)
 	}
@@ -65,11 +64,9 @@ func startTableEnv(t *testing.T) (*kubecfg.Env, client.Client) {
 func seedFinding(t *testing.T, c client.Client, name string, sev v1alpha1.Level, phase v1alpha1.Phase) {
 	t.Helper()
 	f := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: tableNamespace,
-			Labels:    map[string]string{v1alpha1.LabelSeverity: string(sev)},
-		},
+		Name:      name,
+		Namespace: tableNamespace,
+		Labels:    map[string]string{v1alpha1.LabelSeverity: string(sev)},
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			Source:         "github-code-scanning",

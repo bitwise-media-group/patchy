@@ -29,7 +29,7 @@ func scheme(t *testing.T) *runtime.Scheme {
 
 func investigation(name string) *v1alpha1.Investigation {
 	return &v1alpha1.Investigation{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy", UID: types.UID("uid-1")},
+		Name: name, Namespace: "patchy", UID: types.UID("uid-1"),
 	}
 }
 
@@ -209,7 +209,7 @@ func TestLoadMissingIsEmpty(t *testing.T) {
 func TestLoadMissingKeyIsEmpty(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(scheme(t)).
 		WithObjects(&corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{Name: "empty-transcript", Namespace: "patchy"},
+			Name: "empty-transcript", Namespace: "patchy",
 		}).Build()
 	got, err := Load(context.Background(), c, "patchy", "empty-transcript")
 	if err != nil {

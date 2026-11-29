@@ -38,9 +38,8 @@ func (f *fakeUsers) Exchange(_ context.Context, req ghuser.ExchangeRequest) (*gh
 	if req.Code != "good" {
 		return nil, &ghuser.Error{Code: ghuser.CodeUserToken, Message: "bad_verification_code"}
 	}
-	return &ghuser.ExchangeResponse{Login: "octocat", UserID: 1, Tokens: ghuser.Tokens{
-		AccessToken: "ghu_1", RefreshToken: "ghr_1", ExpiresAt: testNow.Add(8 * time.Hour),
-	}}, nil
+	return &ghuser.ExchangeResponse{Login: "octocat", UserID: 1,
+		AccessToken: "ghu_1", RefreshToken: "ghr_1", ExpiresAt: testNow.Add(8 * time.Hour)}, nil
 }
 
 func (f *fakeUsers) Refresh(_ context.Context, req ghuser.RefreshRequest) (*ghuser.Tokens, error) {

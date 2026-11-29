@@ -104,10 +104,10 @@ func TestRunReset(t *testing.T) {
 	fc := &fakeResetClient{}
 	r, c := newResetReconciler(t, fc,
 		testIntegration(), tracked, untracked,
-		&v1alpha1.Investigation{ObjectMeta: metav1.ObjectMeta{Name: "inv-1", Namespace: "patchy"}},
-		&v1alpha1.Remediation{ObjectMeta: metav1.ObjectMeta{Name: "rem-1", Namespace: "patchy"}},
-		&v1alpha1.Repository{ObjectMeta: metav1.ObjectMeta{Name: "repo-1", Namespace: "patchy"}},
-		&v1alpha1.FindingRollup{ObjectMeta: metav1.ObjectMeta{Name: "total", Namespace: "patchy"}},
+		&v1alpha1.Investigation{Name: "inv-1", Namespace: "patchy"},
+		&v1alpha1.Remediation{Name: "rem-1", Namespace: "patchy"},
+		&v1alpha1.Repository{Name: "repo-1", Namespace: "patchy"},
+		&v1alpha1.FindingRollup{Name: "total", Namespace: "patchy"},
 	)
 
 	if err := r.runReset(t.Context(), "patchy"); err != nil {

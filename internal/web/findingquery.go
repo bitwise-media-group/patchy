@@ -545,7 +545,7 @@ func rankRepositories(repos map[string]int, needle string, limit int) ([]Reposit
 	}
 	matches := make([]scored, 0, len(repos))
 	for name, n := range repos {
-		row := scored{RepositoryCount: RepositoryCount{Name: name, Findings: n}}
+		row := scored{Name: name, Findings: n}
 		if needle != "" {
 			lower := strings.ToLower(name)
 			if !strings.Contains(lower, needle) {

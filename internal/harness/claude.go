@@ -20,14 +20,13 @@ type Claude struct {
 
 // NewClaude returns the builtin Claude Code harness.
 func NewClaude() *Claude {
-	return &Claude{base: base{
+	return &Claude{
 		id:   "claude",
 		name: "Claude Code",
 		clis: []string{"claude"},
 		// Credentials the claude CLI itself authenticates with. Both an
 		// API-key and an OAuth-token form are accepted.
-		envKeys: []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"},
-	}}
+		envKeys: []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"}}
 }
 
 // claudeTools renders each sandbox posture into Claude Code's allow/deny tool

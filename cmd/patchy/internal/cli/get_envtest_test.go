@@ -51,7 +51,7 @@ func startGetEnv(t *testing.T) (*Options, *bytes.Buffer, *bytes.Buffer, client.C
 	if err != nil {
 		t.Fatalf("build client: %v", err)
 	}
-	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testNamespace}}
+	ns := &corev1.Namespace{Name: testNamespace}
 	if err := c.Create(t.Context(), ns); err != nil && !apierrors.IsAlreadyExists(err) {
 		t.Fatalf("create namespace: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestGetAllTables(t *testing.T) {
 		t.Fatalf("seed finding status: %v", err)
 	}
 	forge := &v1alpha1.Forge{
-		ObjectMeta: metav1.ObjectMeta{Name: "gh", Namespace: testNamespace},
+		Name: "gh", Namespace: testNamespace,
 		Spec: v1alpha1.ForgeSpec{
 			Provider:  v1alpha1.ForgeProviderGitHub,
 			SecretRef: v1alpha1.LocalSecretReference{Name: "forge-token"},

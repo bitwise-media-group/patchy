@@ -61,8 +61,7 @@ func (e *Engine) Validate(ctx context.Context, entry spec.Entry, only []string) 
 
 	if run[StageRegen] {
 		diffs, err := e.validateRegen(ctx, entry)
-		var policyErr *PolicyError
-		if errors.As(err, &policyErr) {
+		if _, ok := errors.AsType[*PolicyError](err); ok {
 			// A rejected source is the entry's failure, not the engine's:
 			// record it so --all can keep going.
 			result.Err = err.Error()

@@ -116,8 +116,8 @@ func TestPlatforms(t *testing.T) {
 			t.Fatal(err)
 		}
 		idx = mutate.AppendManifests(idx, mutate.IndexAddendum{
-			Add:        img,
-			Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: p.OS, Architecture: p.Architecture}},
+			Add:      img,
+			Platform: &v1.Platform{OS: p.OS, Architecture: p.Architecture},
 		})
 	}
 	ref := host + "/multi:v1"

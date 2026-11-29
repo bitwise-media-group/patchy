@@ -26,7 +26,7 @@ var crdClock = time.Date(2026, 7, 21, 12, 0, 0, 0, time.UTC)
 // queuedFinding is investigated and queued for remediation.
 func queuedFinding(phase v1alpha1.Phase) *v1alpha1.Finding {
 	return &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Name: "finding-aa-1", Namespace: "patchy", UID: "uid-1"},
+		Name: "finding-aa-1", Namespace: "patchy", UID: "uid-1",
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			Source:         "ghas",
@@ -55,7 +55,7 @@ func queuedFinding(phase v1alpha1.Phase) *v1alpha1.Finding {
 
 func invChild() *v1alpha1.Investigation {
 	return &v1alpha1.Investigation{
-		ObjectMeta: metav1.ObjectMeta{Name: "finding-aa-1-inv-1", Namespace: "patchy"},
+		Name: "finding-aa-1-inv-1", Namespace: "patchy",
 		Spec: v1alpha1.InvestigationSpec{
 			FindingRef: v1alpha1.ObjectReference{Name: "finding-aa-1", UID: "uid-1"}, Attempt: 1,
 		},
@@ -145,7 +145,7 @@ func newSpawner(t *testing.T, objs ...client.Object) (*SpawnerReconciler, client
 func spawnOnce(t *testing.T, r *SpawnerReconciler) {
 	t.Helper()
 	if _, err := r.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: "finding-aa-1"},
+		Namespace: "patchy", Name: "finding-aa-1",
 	}); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
@@ -324,7 +324,7 @@ func failedRemediationFinding(retryAt time.Time) *v1alpha1.Finding {
 
 func TestSpawnerRecoversFailedRemediationOnRetry(t *testing.T) {
 	failedChild := &v1alpha1.Remediation{
-		ObjectMeta: metav1.ObjectMeta{Name: "finding-aa-1-rem-1", Namespace: "patchy"},
+		Name: "finding-aa-1-rem-1", Namespace: "patchy",
 		Spec: v1alpha1.RemediationSpec{
 			FindingRef: v1alpha1.ObjectReference{Name: "finding-aa-1", UID: "uid-1"}, Attempt: 1,
 		},
@@ -381,7 +381,7 @@ func TestSpawnerRespawnsAfterSettledCompleteChild(t *testing.T) {
 	fnd := queuedFinding(v1alpha1.PhaseQueued)
 	fnd.Status.Attempts.Remediation = 1
 	completeChild := &v1alpha1.Remediation{
-		ObjectMeta: metav1.ObjectMeta{Name: "finding-aa-1-rem-1", Namespace: "patchy"},
+		Name: "finding-aa-1-rem-1", Namespace: "patchy",
 		Spec: v1alpha1.RemediationSpec{
 			FindingRef: v1alpha1.ObjectReference{Name: "finding-aa-1", UID: "uid-1"}, Attempt: 1,
 		},
@@ -450,10 +450,8 @@ func runningRemediation() []client.Object {
 	fnd := queuedFinding(v1alpha1.PhaseRemediating)
 	fnd.Status.Attempts.Remediation = 1
 	rem := &v1alpha1.Remediation{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: "finding-aa-1-rem-1", Namespace: "patchy",
-			Labels: map[string]string{v1alpha1.LabelFinding: "finding-aa-1"},
-		},
+		Name: "finding-aa-1-rem-1", Namespace: "patchy",
+		Labels: map[string]string{v1alpha1.LabelFinding: "finding-aa-1"},
 		Spec: v1alpha1.RemediationSpec{
 			FindingRef:       v1alpha1.ObjectReference{Name: "finding-aa-1", UID: "uid-1"},
 			InvestigationRef: v1alpha1.ObjectReference{Name: "finding-aa-1-inv-1"},
@@ -468,8 +466,8 @@ func runningRemediation() []client.Object {
 		},
 	}
 	repo := &v1alpha1.Repository{
-		ObjectMeta: metav1.ObjectMeta{Name: "finding-aa-1-src", Namespace: "patchy"},
-		Spec:       v1alpha1.RepositorySpec{URL: "https://github.com/acme/orders"},
+		Name: "finding-aa-1-src", Namespace: "patchy",
+		Spec: v1alpha1.RepositorySpec{URL: "https://github.com/acme/orders"},
 		Status: v1alpha1.RepositoryStatus{
 			ResolvedSHA: "abc123",
 			Artifact:    &v1alpha1.Artifact{URL: "http://arts/x.tar.gz", Digest: "d"},
@@ -502,7 +500,7 @@ func newRemediation(
 func remOnce(t *testing.T, r *RemediationReconciler, name string) {
 	t.Helper()
 	if _, err := r.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: name},
+		Namespace: "patchy", Name: name,
 	}); err != nil {
 		t.Fatalf("Reconcile(%s): %v", name, err)
 	}
@@ -512,8 +510,8 @@ func crdRemediationEvent(success bool) []envelope.Event {
 	return []envelope.Event{{
 		V: envelope.Version, Type: envelope.TypeRemediation, Finding: "finding-aa-1",
 		Remediation: &envelope.Remediation{
-			Stage: envelope.Stage{Outcome: envelope.OutcomeOK, Harness: "claude",
-				Model: "anthropic/claude-sonnet-5", Usage: envelope.Usage{CostUSD: 3.5}},
+			Outcome: envelope.OutcomeOK, Harness: "claude",
+			Model: "anthropic/claude-sonnet-5", Usage: envelope.Usage{CostUSD: 3.5},
 			ReportMarkdown: "fix report",
 			Success:        success,
 			Confidence:     0.9,
@@ -578,9 +576,8 @@ func TestRemediationUnfixableHandsOff(t *testing.T) {
 func TestRemediationFailureRequeuesThenExhausts(t *testing.T) {
 	failEvents := []envelope.Event{{
 		V: envelope.Version, Type: envelope.TypeRemediation,
-		Remediation: &envelope.Remediation{Stage: envelope.Stage{
-			Outcome: envelope.OutcomeTimeout, Detail: "wall clock",
-		}},
+		Remediation: &envelope.Remediation{
+			Outcome: envelope.OutcomeTimeout, Detail: "wall clock"},
 	}}
 	runner := &fakeCRRunner{done: true, events: failEvents}
 	r, c := newRemediation(t, runner, &fakeForge{}, runningRemediation()...)
@@ -612,10 +609,8 @@ func TestRemediationFailureRequeuesThenExhausts(t *testing.T) {
 func TestRemediationSchedulerPriorityOrder(t *testing.T) {
 	mk := func(name string, prio int32) *v1alpha1.Remediation {
 		return &v1alpha1.Remediation{
-			ObjectMeta: metav1.ObjectMeta{
-				Name: name, Namespace: "patchy",
-				CreationTimestamp: metav1.NewTime(crdClock),
-			},
+			Name: name, Namespace: "patchy",
+			CreationTimestamp: metav1.NewTime(crdClock),
 			Spec: v1alpha1.RemediationSpec{
 				FindingRef:       v1alpha1.ObjectReference{Name: "f-" + name},
 				InvestigationRef: v1alpha1.ObjectReference{Name: "i"},
@@ -627,7 +622,7 @@ func TestRemediationSchedulerPriorityOrder(t *testing.T) {
 	runner := &fakeCRRunner{}
 	r, c := newRemediation(t, runner, &fakeForge{}, mk("rem-low", 10), mk("rem-high", 90))
 	if _, err := r.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: remSchedulerRequest},
+		Namespace: "patchy", Name: remSchedulerRequest,
 	}); err != nil {
 		t.Fatalf("schedule: %v", err)
 	}
@@ -650,10 +645,8 @@ func TestRemediationSchedulerPriorityOrder(t *testing.T) {
 func TestRemediationSchedulerExpeditedJumpsQueue(t *testing.T) {
 	mk := func(name, finding string, prio int32) *v1alpha1.Remediation {
 		return &v1alpha1.Remediation{
-			ObjectMeta: metav1.ObjectMeta{
-				Name: name, Namespace: "patchy",
-				CreationTimestamp: metav1.NewTime(crdClock),
-			},
+			Name: name, Namespace: "patchy",
+			CreationTimestamp: metav1.NewTime(crdClock),
 			Spec: v1alpha1.RemediationSpec{
 				FindingRef:       v1alpha1.ObjectReference{Name: finding},
 				InvestigationRef: v1alpha1.ObjectReference{Name: "i"},
@@ -669,7 +662,7 @@ func TestRemediationSchedulerExpeditedJumpsQueue(t *testing.T) {
 	r, c := newRemediation(t, runner, &fakeForge{},
 		expedited, mk("rem-low", "finding-exp", 10), mk("rem-high", "other", 90))
 	if _, err := r.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: remSchedulerRequest},
+		Namespace: "patchy", Name: remSchedulerRequest,
 	}); err != nil {
 		t.Fatalf("schedule: %v", err)
 	}

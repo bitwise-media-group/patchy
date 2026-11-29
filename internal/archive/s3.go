@@ -144,12 +144,10 @@ func (b *s3Backend) close() error { return nil }
 // than error code, because S3-compatible stores disagree on codes (a 404 HEAD
 // has no body to carry one) but not on statuses.
 func s3Status(err error) int {
-	var re *awshttp.ResponseError
-	if errors.As(err, &re) {
+	if re, ok := errors.AsType[*awshttp.ResponseError](err); ok {
 		return re.HTTPStatusCode()
 	}
-	var ae smithy.APIError
-	if errors.As(err, &ae) {
+	if ae, ok := errors.AsType[smithy.APIError](err); ok {
 		switch ae.ErrorCode() {
 		case "PreconditionFailed":
 			return http.StatusPreconditionFailed

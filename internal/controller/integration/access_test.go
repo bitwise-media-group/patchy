@@ -20,7 +20,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
@@ -56,7 +55,7 @@ func (f *fakeForges) Resolve(_ context.Context, _, repoURL string) (*forge.Resol
 	if _, ok := f.contents[repo.String()]; !ok {
 		return nil, forge.ErrNoMatch
 	}
-	return &forge.Resolved{Forge: &v1alpha1.Forge{ObjectMeta: metav1.ObjectMeta{Name: "github"}}, Repo: repo}, nil
+	return &forge.Resolved{Forge: &v1alpha1.Forge{Name: "github"}, Repo: repo}, nil
 }
 
 func (f *fakeForges) ContentsPermission(_ context.Context, res *forge.Resolved) (string, error) {
@@ -118,7 +117,7 @@ func newAccessFixture(t *testing.T) *accessFixture {
 
 	integ := func(name, secret string, suspend bool) *v1alpha1.Integration {
 		return &v1alpha1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy", Generation: 1},
+			Name: name, Namespace: "patchy", Generation: 1,
 			Spec: v1alpha1.IntegrationSpec{
 				Provider:  v1alpha1.IntegrationProviderGitHub,
 				Suspend:   suspend,
@@ -135,16 +134,16 @@ func newAccessFixture(t *testing.T) *accessFixture {
 	app := integ("gh-app", "app-creds", false)
 	suspended := integ("gh-off", "pat-creds", true)
 	wiz := &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: "wiz", Namespace: "patchy"},
-		Spec:       v1alpha1.IntegrationSpec{Provider: v1alpha1.IntegrationProviderWiz},
+		Name: "wiz", Namespace: "patchy",
+		Spec: v1alpha1.IntegrationSpec{Provider: v1alpha1.IntegrationProviderWiz},
 	}
 	secrets := []*corev1.Secret{
 		{
-			ObjectMeta: metav1.ObjectMeta{Name: "pat-creds", Namespace: "patchy"},
-			Data:       map[string][]byte{"token": []byte("pat-token")},
+			Name: "pat-creds", Namespace: "patchy",
+			Data: map[string][]byte{"token": []byte("pat-token")},
 		},
 		{
-			ObjectMeta: metav1.ObjectMeta{Name: "app-creds", Namespace: "patchy"},
+			Name: "app-creds", Namespace: "patchy",
 			Data: map[string][]byte{
 				"appID":      []byte("7"),
 				"privateKey": accessPrivateKey(t),

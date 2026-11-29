@@ -23,7 +23,7 @@ import (
 func fullConfigIntegration() *v1alpha1.Integration {
 	at := metav1.NewTime(testClock.Add(-time.Hour))
 	return &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: "gh", Namespace: "patchy"},
+		Name: "gh", Namespace: "patchy",
 		Spec: v1alpha1.IntegrationSpec{
 			Provider:  v1alpha1.IntegrationProviderGitHub,
 			SecretRef: &v1alpha1.LocalSecretReference{Name: "creds"},
@@ -53,9 +53,7 @@ func testBackfillRequest(
 	name string, created time.Duration, mutate ...func(*v1alpha1.BackfillRequest),
 ) *v1alpha1.BackfillRequest {
 	b := &v1alpha1.BackfillRequest{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: name, Namespace: "patchy", CreationTimestamp: metav1.NewTime(testClock.Add(created)),
-		},
+		Name: name, Namespace: "patchy", CreationTimestamp: metav1.NewTime(testClock.Add(created)),
 		Spec: v1alpha1.BackfillRequestSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			RequestedBy:    "dev@acme.test",
@@ -69,7 +67,7 @@ func testBackfillRequest(
 
 func testForge() *v1alpha1.Forge {
 	return &v1alpha1.Forge{
-		ObjectMeta: metav1.ObjectMeta{Name: "github", Namespace: "patchy"},
+		Name: "github", Namespace: "patchy",
 		Spec: v1alpha1.ForgeSpec{
 			Provider:     v1alpha1.ForgeProviderGitHub,
 			SecretRef:    v1alpha1.LocalSecretReference{Name: "forge-creds"},
@@ -270,7 +268,7 @@ func TestHandleConfigWireKeys(t *testing.T) {
 func TestDeriveEnhancersAmbiguous(t *testing.T) {
 	mk := func(name string) v1alpha1.Integration {
 		return v1alpha1.Integration{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy"},
+			Name: name, Namespace: "patchy",
 			Spec: v1alpha1.IntegrationSpec{
 				Provider: v1alpha1.IntegrationProviderGoogleCloud,
 				GoogleCloud: &v1alpha1.GoogleCloudIntegration{

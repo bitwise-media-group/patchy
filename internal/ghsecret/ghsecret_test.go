@@ -8,10 +8,10 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"maps"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // testPrivateKeyPEM builds a throwaway RSA private key PEM for App auth.
@@ -34,12 +34,10 @@ func appSecret(t *testing.T, rv string, extra map[string][]byte) *corev1.Secret 
 		KeyAppID:      []byte("7"),
 		KeyPrivateKey: testPrivateKeyPEM(t),
 	}
-	for k, v := range extra {
-		data[k] = v
-	}
+	maps.Copy(data, extra)
 	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "cred", ResourceVersion: rv},
-		Data:       data,
+		Namespace: "ns", Name: "cred", ResourceVersion: rv,
+		Data: data,
 	}
 }
 
@@ -148,8 +146,8 @@ func TestFromSecretCacheDiscrimination(t *testing.T) {
 func TestValidateProxy(t *testing.T) {
 	apps := NewApps()
 	pat := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "cred", ResourceVersion: "1"},
-		Data:       map[string][]byte{KeyToken: []byte("pat")},
+		Namespace: "ns", Name: "cred", ResourceVersion: "1",
+		Data: map[string][]byte{KeyToken: []byte("pat")},
 	}
 	if err := apps.Validate(pat, "", "http://proxy.corp.example:3128"); err != nil {
 		t.Errorf("Validate(PAT, good proxy) = %v, want nil", err)

@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/bitwise-media-group/patchy/api/v1alpha1"
@@ -162,7 +161,7 @@ func TestSSEDeletedMidWatch(t *testing.T) {
 	}
 
 	// Cancelled (deleted) mid-watch: the monitor reports and finishes.
-	e := &v1alpha1.Evaluation{ObjectMeta: metav1.ObjectMeta{Namespace: "patchy", Name: "eval-gone"}}
+	e := &v1alpha1.Evaluation{Namespace: "patchy", Name: "eval-gone"}
 	if err := c.Delete(t.Context(), e); err != nil {
 		t.Fatalf("delete eval: %v", err)
 	}

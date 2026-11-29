@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -193,15 +194,9 @@ func TestMaintainedBackfill(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newGHServer(t, tc.grants, connectableIntegrationFor("gh", ""), connectableIntegrationFor("gh-b", ""))
-			for k, v := range tc.roles {
-				g.users.roles[k] = v
-			}
-			for k, v := range tc.unread {
-				g.users.unreadable[k] = v
-			}
-			for k, v := range tc.reject {
-				g.users.reject[k] = v
-			}
+			maps.Copy(g.users.roles, tc.roles)
+			maps.Copy(g.users.unreadable, tc.unread)
+			maps.Copy(g.users.reject, tc.reject)
 			var cookies []*http.Cookie
 			for _, name := range tc.linked {
 				cookies = append(cookies, g.link(t, name, "tok-"+name))

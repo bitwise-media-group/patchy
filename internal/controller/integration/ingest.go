@@ -304,11 +304,9 @@ func (in *Ingestor) create(
 		labels[v1alpha1.LabelRepoHash] = hashOf(repoURL)
 	}
 	fnd := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: in.Namespace,
-			Labels:    labels,
-		},
+		Name:      name,
+		Namespace: in.Namespace,
+		Labels:    labels,
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: integ.Name},
 			TrackingRef:    in.trackingRef(ctx, integ),

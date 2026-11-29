@@ -3,15 +3,15 @@
 
 package config
 
+import "maps"
+
 // Merge layers overlay onto base and returns the result, leaving both
 // inputs untouched: maps merge recursively, lists and scalars in overlay
 // replace base's wholesale, and an explicit nil (a YAML/JSON null) deletes
 // the key. This is how a project drops a value inherited from /etc or $HOME.
 func Merge(base, overlay map[string]any) map[string]any {
 	out := make(map[string]any, len(base)+len(overlay))
-	for k, v := range base {
-		out[k] = v
-	}
+	maps.Copy(out, base)
 	for k, v := range overlay {
 		if v == nil {
 			delete(out, k)

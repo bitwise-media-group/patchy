@@ -974,7 +974,7 @@ func (r *FindingReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		if name == "" {
 			return nil
 		}
-		return []ctrl.Request{{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: name}}}
+		return []ctrl.Request{{Namespace: obj.GetNamespace(), Name: name}}
 	})
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.Finding{}).

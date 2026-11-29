@@ -13,7 +13,6 @@ import (
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -101,8 +100,7 @@ func (r *RepositoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	info, ok := r.Artifacts.Get(req.String())
 	if !ok || repo.Status.Artifact == nil || repo.Status.Artifact.Digest != info.Digest {
 		if info, err = r.fetch(ctx, gh, res, sha, req.String()); err != nil {
-			var tooBig *tooLargeError
-			if errors.As(err, &tooBig) {
+			if tooBig, ok := errors.AsType[*tooLargeError](err); ok {
 				return ctrl.Result{}, r.stall(ctx, &repo, sha, tooBig)
 			}
 			return ctrl.Result{}, r.fail(ctx, &repo, "FetchFailed", err)
@@ -239,10 +237,9 @@ func (r *RepositoryReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		}
 		out := make([]ctrl.Request, 0, len(repos.Items))
 		for i := range repos.Items {
-			out = append(out, ctrl.Request{NamespacedName: types.NamespacedName{
+			out = append(out, ctrl.Request{
 				Namespace: repos.Items[i].Namespace,
-				Name:      repos.Items[i].Name,
-			}})
+				Name:      repos.Items[i].Name})
 		}
 		return out
 	}

@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/cmd/patchy/internal/printer"
@@ -120,11 +119,9 @@ func runBackfill(ctx context.Context, opts *Options, f *backfillFlags, name stri
 	}
 
 	req := &v1alpha1.BackfillRequest{
-		ObjectMeta: metav1.ObjectMeta{
-			GenerateName: "backfill-",
-			Namespace:    env.Namespace,
-			Labels:       map[string]string{v1alpha1.LabelIntegration: name},
-		},
+		GenerateName: "backfill-",
+		Namespace:    env.Namespace,
+		Labels:       map[string]string{v1alpha1.LabelIntegration: name},
 		Spec: v1alpha1.BackfillRequestSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: name},
 			RequestedBy:    user,

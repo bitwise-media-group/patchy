@@ -32,12 +32,12 @@ func forgeHarness(t *testing.T, objs ...client.Object) (*ForgeReconciler, client
 
 func TestForgeReconcile(t *testing.T) {
 	tokenSecret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "patchy"},
-		Data:       map[string][]byte{forge.SecretKeyToken: []byte("ghp_dev")},
+		Name: "creds", Namespace: "patchy",
+		Data: map[string][]byte{forge.SecretKeyToken: []byte("ghp_dev")},
 	}
 	emptySecret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "patchy"},
-		Data:       map[string][]byte{},
+		Name: "creds", Namespace: "patchy",
+		Data: map[string][]byte{},
 	}
 
 	cases := []struct {
@@ -56,7 +56,7 @@ func TestForgeReconcile(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r, cl := forgeHarness(t, c.objs...)
 			res, err := r.Reconcile(t.Context(), ctrl.Request{
-				NamespacedName: types.NamespacedName{Namespace: "patchy", Name: "gh"},
+				Namespace: "patchy", Name: "gh",
 			})
 			if err != nil {
 				t.Fatalf("Reconcile: %v", err)
@@ -80,12 +80,12 @@ func TestForgeReconcileHonorsInterval(t *testing.T) {
 	f := testForge("gh")
 	f.Spec.Interval = metav1.Duration{Duration: time.Hour}
 	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "patchy"},
-		Data:       map[string][]byte{forge.SecretKeyToken: []byte("t")},
+		Name: "creds", Namespace: "patchy",
+		Data: map[string][]byte{forge.SecretKeyToken: []byte("t")},
 	}
 	r, _ := forgeHarness(t, f, secret)
 	res, err := r.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: "gh"},
+		Namespace: "patchy", Name: "gh",
 	})
 	if err != nil {
 		t.Fatalf("Reconcile: %v", err)
@@ -100,7 +100,7 @@ func TestForgeReconcileSuspended(t *testing.T) {
 	f.Spec.Suspend = true
 	r, _ := forgeHarness(t, f)
 	res, err := r.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: "gh"},
+		Namespace: "patchy", Name: "gh",
 	})
 	if err != nil {
 		t.Fatalf("Reconcile: %v", err)

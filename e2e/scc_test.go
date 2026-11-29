@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
@@ -105,7 +104,7 @@ func TestSCCNotificationPipeline(t *testing.T) {
 func seedSCCIntegration(t *testing.T, cl *cluster) {
 	t.Helper()
 	if err := cl.client.Create(t.Context(), &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: "google-cloud", Namespace: namespace},
+		Name: "google-cloud", Namespace: namespace,
 		Spec: v1alpha1.IntegrationSpec{
 			Provider: v1alpha1.IntegrationProviderGoogleCloud,
 			GoogleCloud: &v1alpha1.GoogleCloudIntegration{

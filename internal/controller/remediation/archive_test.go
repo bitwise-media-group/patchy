@@ -127,7 +127,7 @@ func TestRemediationArchiveTransientFailureRequeues(t *testing.T) {
 	r, store, read := archivingRemediation(t, patchedEvent(), fw, false)
 	store.PutErr = errors.New("connection refused")
 
-	req := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "patchy", Name: remKey}}
+	req := ctrl.Request{Namespace: "patchy", Name: remKey}
 	res, err := r.Reconcile(t.Context(), req)
 	if err != nil {
 		t.Fatalf("Reconcile() error = %v, want a quiet requeue", err)

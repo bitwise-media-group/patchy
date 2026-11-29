@@ -156,10 +156,8 @@ func collectArchivedRun(t *testing.T, cl *cluster, s3 *fakes3.Server) *v1alpha1.
 			}
 		})
 	rem := &v1alpha1.Remediation{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: archiveRun, Namespace: namespace,
-			Labels: map[string]string{v1alpha1.LabelFinding: archiveFinding},
-		},
+		Name: archiveRun, Namespace: namespace,
+		Labels: map[string]string{v1alpha1.LabelFinding: archiveFinding},
 		Spec: v1alpha1.RemediationSpec{
 			FindingRef:       v1alpha1.ObjectReference{Name: archiveFinding, UID: fnd.UID},
 			InvestigationRef: v1alpha1.ObjectReference{Name: archiveFinding + "-inv-1"},
@@ -184,7 +182,7 @@ func collectArchivedRun(t *testing.T, cl *cluster, s3 *fakes3.Server) *v1alpha1.
 	out := jobs.RunOutput{Turns: archiveTurns(), Events: []envelope.Event{{
 		V: envelope.Version, Type: envelope.TypeRemediation, Finding: archiveFinding,
 		Remediation: &envelope.Remediation{
-			Stage:          envelope.Stage{Outcome: envelope.OutcomeOK, Harness: "claude", Model: "anthropic/claude-sonnet-5"},
+			Outcome: envelope.OutcomeOK, Harness: "claude", Model: "anthropic/claude-sonnet-5",
 			ReportMarkdown: "---\nsuccess: true\n---\n# Escaped the sink\n",
 			Success:        true,
 			Changeset: &envelope.Changeset{BaseSHA: "abc123", CommitMessage: "fix: escape the sink",

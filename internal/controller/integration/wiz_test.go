@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -51,7 +50,7 @@ const wizThreatJSON = `{
 
 func testWizIntegration(issues, defend bool) *v1alpha1.Integration {
 	integ := &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: "wiz", Namespace: "patchy"},
+		Name: "wiz", Namespace: "patchy",
 		Spec: v1alpha1.IntegrationSpec{
 			Provider:  v1alpha1.IntegrationProviderWiz,
 			SecretRef: &v1alpha1.LocalSecretReference{Name: "wiz-creds"},
@@ -85,8 +84,8 @@ func newWizReceiver(t *testing.T, objs ...client.Object) *Receiver {
 
 func wizSecret(token string) *corev1.Secret {
 	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "wiz-creds", Namespace: "patchy"},
-		Data:       map[string][]byte{wiz.KeyWebhookToken: []byte(token)},
+		Name: "wiz-creds", Namespace: "patchy",
+		Data: map[string][]byte{wiz.KeyWebhookToken: []byte(token)},
 	}
 }
 
@@ -195,7 +194,7 @@ func TestValidateWiz(t *testing.T) {
 		{
 			"missing webhook token",
 			testWizIntegration(true, false),
-			&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "wiz-creds", Namespace: "patchy"}},
+			&corev1.Secret{Name: "wiz-creds", Namespace: "patchy"},
 			"missing key webhookToken",
 		},
 		{

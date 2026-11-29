@@ -239,7 +239,7 @@ func (e *Engine) syncChartToRegistry(ctx context.Context, entry spec.Entry, reg 
 // repoOf strips the tag from a tagged reference, tolerating registry
 // ports.
 func repoOf(ref string) string {
-	base := strings.SplitN(ref, "@", 2)[0]
+	base, _, _ := strings.Cut(ref, "@")
 	if i := strings.LastIndex(base, ":"); i > strings.LastIndex(base, "/") {
 		base = base[:i]
 	}

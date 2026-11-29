@@ -22,12 +22,10 @@ import (
 // `patchy backfill --request` files it.
 func testBackfillRequest(name string, mutate ...func(*v1alpha1.BackfillRequest)) *v1alpha1.BackfillRequest {
 	b := &v1alpha1.BackfillRequest{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:              name,
-			Namespace:         testNamespace,
-			CreationTimestamp: metav1.NewTime(testClock.Add(-30 * time.Minute)),
-			Labels:            map[string]string{v1alpha1.LabelIntegration: "gh"},
-		},
+		Name:              name,
+		Namespace:         testNamespace,
+		CreationTimestamp: metav1.NewTime(testClock.Add(-30 * time.Minute)),
+		Labels:            map[string]string{v1alpha1.LabelIntegration: "gh"},
 		Spec: v1alpha1.BackfillRequestSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			RequestedBy:    "dev@acme.test",

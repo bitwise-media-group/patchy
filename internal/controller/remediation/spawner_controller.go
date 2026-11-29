@@ -285,26 +285,24 @@ func (r *SpawnerReconciler) spawn(ctx context.Context, fnd *v1alpha1.Finding) er
 
 	score := priority.Score(fnd.Spec.Severity, inv.Exploitability, inv.Likelihood, inv.Impact, r.Weights)
 	rem := &v1alpha1.Remediation{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: fnd.Namespace,
-			Labels: map[string]string{
-				v1alpha1.LabelFinding: fnd.Name,
-				v1alpha1.LabelAttempt: fmt.Sprintf("%d", attempt),
-			},
-			Annotations: map[string]string{
-				v1alpha1.AnnotationRepo: fnd.Spec.Repository.Name,
-			},
-			Finalizers: []string{
-				v1alpha1.FinalizerJobs,
-				v1alpha1.FinalizerRollupTotal,
-				v1alpha1.FinalizerRollupRepository,
-				v1alpha1.FinalizerRollupHarness,
-				v1alpha1.FinalizerRollupModel,
-			},
-			OwnerReferences: []metav1.OwnerReference{
-				*metav1.NewControllerRef(fnd, v1alpha1.GroupVersion.WithKind("Finding")),
-			},
+		Name:      name,
+		Namespace: fnd.Namespace,
+		Labels: map[string]string{
+			v1alpha1.LabelFinding: fnd.Name,
+			v1alpha1.LabelAttempt: fmt.Sprintf("%d", attempt),
+		},
+		Annotations: map[string]string{
+			v1alpha1.AnnotationRepo: fnd.Spec.Repository.Name,
+		},
+		Finalizers: []string{
+			v1alpha1.FinalizerJobs,
+			v1alpha1.FinalizerRollupTotal,
+			v1alpha1.FinalizerRollupRepository,
+			v1alpha1.FinalizerRollupHarness,
+			v1alpha1.FinalizerRollupModel,
+		},
+		OwnerReferences: []metav1.OwnerReference{
+			*metav1.NewControllerRef(fnd, v1alpha1.GroupVersion.WithKind("Finding")),
 		},
 		Spec: v1alpha1.RemediationSpec{
 			FindingRef:       v1alpha1.ObjectReference{Name: fnd.Name, UID: fnd.UID},

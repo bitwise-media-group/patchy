@@ -7,14 +7,13 @@ import (
 	"slices"
 	"testing"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	toolscache "k8s.io/client-go/tools/cache"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 )
 
 func storeFinding(ns, name, rv string) *v1alpha1.Finding {
-	return &v1alpha1.Finding{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, ResourceVersion: rv}}
+	return &v1alpha1.Finding{Namespace: ns, Name: name, ResourceVersion: rv}
 }
 
 func storeNames(t *testing.T, st *findingStore) []string {

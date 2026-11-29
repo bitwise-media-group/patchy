@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
@@ -18,7 +17,7 @@ import (
 // proxyForge builds a PAT-credentialed Forge with the given spec proxy.
 func proxyForge(proxyURL string) *v1alpha1.Forge {
 	f := &v1alpha1.Forge{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "gh"},
+		Namespace: "ns", Name: "gh",
 		Spec: v1alpha1.ForgeSpec{
 			Provider:  v1alpha1.ForgeProviderGitHub,
 			SecretRef: v1alpha1.LocalSecretReference{Name: "cred"},
@@ -34,8 +33,8 @@ func proxyForge(proxyURL string) *v1alpha1.Forge {
 func storeWith(t *testing.T, data map[string][]byte) *Store {
 	t.Helper()
 	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "cred"},
-		Data:       data,
+		Namespace: "ns", Name: "cred",
+		Data: data,
 	}
 	c := fake.NewClientBuilder().WithScheme(kube.Scheme()).WithObjects(secret).Build()
 	return NewStore(c)

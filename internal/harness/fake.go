@@ -26,13 +26,12 @@ type Fake struct {
 
 // NewFake returns the builtin fake harness.
 func NewFake() *Fake {
-	return &Fake{base: base{
+	return &Fake{
 		id:   "fake",
 		name: "Fake",
 		clis: []string{"cat"},
 		// No credentials: the fixture replay needs none.
-		envKeys: nil,
-	}}
+		envKeys: nil}
 }
 
 // PromptSpec ignores the request's prompt and flags and replays the fixture

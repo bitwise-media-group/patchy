@@ -45,7 +45,7 @@ func (c *Client) CreatePR(ctx context.Context, repo Repo, req PRRequest) (*PR, e
 // SearchIssues runs an issue search query and returns every matching
 // issue, following pagination.
 func (c *Client) SearchIssues(ctx context.Context, query string) ([]*Issue, error) {
-	opts := &github.SearchOptions{ListOptions: github.ListOptions{PerPage: listPageSize}}
+	opts := &github.SearchOptions{PerPage: listPageSize}
 	var out []*Issue
 	for {
 		res, resp, err := c.gh.Search.Issues(ctx, query, opts)

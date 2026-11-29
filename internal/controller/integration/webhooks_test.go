@@ -22,7 +22,7 @@ import (
 func trackedFinding(phase v1alpha1.Phase) *v1alpha1.Finding {
 	const name = "finding-aa-1"
 	return &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy"},
+		Name: name, Namespace: "patchy",
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			Source:         "ghas",

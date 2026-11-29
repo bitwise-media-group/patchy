@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
@@ -49,8 +48,8 @@ func archivedRun(t *testing.T, store *archivetest.Store) []client.Object {
 		ref.Objects = append(ref.Objects, v1alpha1.ArchiveObject{Name: name, Key: key, SHA256: archive.SHA256(body)})
 	}
 	rem := &v1alpha1.Remediation{
-		ObjectMeta: metav1.ObjectMeta{Name: "fnd-1-rem-1", Namespace: testNamespace},
-		Spec:       v1alpha1.RemediationSpec{FindingRef: v1alpha1.ObjectReference{Name: "fnd-1"}, Attempt: 1},
+		Name: "fnd-1-rem-1", Namespace: testNamespace,
+		Spec: v1alpha1.RemediationSpec{FindingRef: v1alpha1.ObjectReference{Name: "fnd-1"}, Attempt: 1},
 		Status: v1alpha1.RemediationStatus{
 			Phase: v1alpha1.RunComplete,
 			Stage: &v1alpha1.StageResult{
@@ -73,8 +72,8 @@ func configMapRun(t *testing.T) []client.Object {
 	return []client.Object{
 		testFinding("fnd-1", v1alpha1.PhaseQueued),
 		&v1alpha1.Investigation{
-			ObjectMeta: metav1.ObjectMeta{Name: "fnd-1-inv-1", Namespace: testNamespace},
-			Spec:       v1alpha1.InvestigationSpec{FindingRef: v1alpha1.ObjectReference{Name: "fnd-1"}, Attempt: 1},
+			Name: "fnd-1-inv-1", Namespace: testNamespace,
+			Spec: v1alpha1.InvestigationSpec{FindingRef: v1alpha1.ObjectReference{Name: "fnd-1"}, Attempt: 1},
 			Status: v1alpha1.InvestigationStatus{
 				Phase: v1alpha1.RunComplete,
 				Stage: &v1alpha1.StageResult{
@@ -84,7 +83,7 @@ func configMapRun(t *testing.T) []client.Object {
 			},
 		},
 		&corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{Name: "fnd-1-inv-1-transcript", Namespace: testNamespace},
+			Name: "fnd-1-inv-1-transcript", Namespace: testNamespace,
 			BinaryData: map[string][]byte{transcriptstore.DataKey: gz},
 		},
 	}

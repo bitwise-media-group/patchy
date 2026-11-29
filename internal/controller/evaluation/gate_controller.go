@@ -97,17 +97,15 @@ func (r *GateReconciler) ensureUnit(ctx context.Context, eval *v1alpha1.Evaluati
 	plan := eval.Spec.Units[index]
 	name := UnitName(eval.Name, index)
 	unit := &v1alpha1.EvaluationUnit{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: eval.Namespace,
-			Labels: map[string]string{
-				v1alpha1.LabelEvaluation: eval.Name,
-				v1alpha1.LabelUnitIndex:  fmt.Sprintf("%d", index),
-			},
-			Finalizers: []string{v1alpha1.FinalizerJobs},
-			OwnerReferences: []metav1.OwnerReference{
-				*metav1.NewControllerRef(eval, v1alpha1.GroupVersion.WithKind("Evaluation")),
-			},
+		Name:      name,
+		Namespace: eval.Namespace,
+		Labels: map[string]string{
+			v1alpha1.LabelEvaluation: eval.Name,
+			v1alpha1.LabelUnitIndex:  fmt.Sprintf("%d", index),
+		},
+		Finalizers: []string{v1alpha1.FinalizerJobs},
+		OwnerReferences: []metav1.OwnerReference{
+			*metav1.NewControllerRef(eval, v1alpha1.GroupVersion.WithKind("Evaluation")),
 		},
 		Spec: v1alpha1.EvaluationUnitSpec{
 			EvaluationRef: v1alpha1.ObjectReference{Name: eval.Name, UID: eval.UID},

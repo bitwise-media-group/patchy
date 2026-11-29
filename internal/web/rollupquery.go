@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -363,9 +364,7 @@ func addStage(into, s v1alpha1.StageAggregate) v1alpha1.StageAggregate {
 	into.Turns += s.Turns
 	if len(s.Outcomes) > 0 {
 		outcomes := make(map[string]int64, len(into.Outcomes)+len(s.Outcomes))
-		for k, v := range into.Outcomes {
-			outcomes[k] = v
-		}
+		maps.Copy(outcomes, into.Outcomes)
 		for k, v := range s.Outcomes {
 			outcomes[k] += v
 		}

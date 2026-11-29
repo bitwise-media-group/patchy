@@ -233,7 +233,7 @@ func clientset(t *testing.T, cl *cluster) kubernetes.Interface {
 func serviceAccountToken(t *testing.T, cs kubernetes.Interface, name string) string {
 	t.Helper()
 	ctx := context.Background()
-	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}}
+	sa := &corev1.ServiceAccount{Name: name, Namespace: namespace}
 	if _, err := cs.CoreV1().ServiceAccounts(namespace).Create(ctx, sa, metav1.CreateOptions{}); err != nil {
 		t.Fatalf("create service account %s: %v", name, err)
 	}

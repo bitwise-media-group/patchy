@@ -172,7 +172,7 @@ func startCluster(t *testing.T) *cluster {
 	cl := &cluster{client: c, kubeconfig: path}
 	for _, ns := range []string{namespace, agentsNS} {
 		if err := c.Create(context.Background(), &corev1.Namespace{
-			ObjectMeta: metav1.ObjectMeta{Name: ns},
+			Name: ns,
 		}); err != nil {
 			t.Fatalf("create namespace %s: %v", ns, err)
 		}
@@ -190,7 +190,7 @@ func (cl *cluster) githubCredentials(t *testing.T, ghURL string) {
 	t.Helper()
 	ctx := context.Background()
 	if err := cl.client.Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "patchy-github", Namespace: namespace},
+		Name: "patchy-github", Namespace: namespace,
 		StringData: map[string]string{
 			"token":         "e2e-token",
 			"webhookSecret": webhookSecret,
@@ -199,7 +199,7 @@ func (cl *cluster) githubCredentials(t *testing.T, ghURL string) {
 		t.Fatal(err)
 	}
 	if err := cl.client.Create(ctx, &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: "github", Namespace: namespace},
+		Name: "github", Namespace: namespace,
 		Spec: v1alpha1.IntegrationSpec{
 			Provider:  v1alpha1.IntegrationProviderGitHub,
 			SecretRef: &v1alpha1.LocalSecretReference{Name: "patchy-github"},
@@ -214,7 +214,7 @@ func (cl *cluster) githubCredentials(t *testing.T, ghURL string) {
 		t.Fatal(err)
 	}
 	if err := cl.client.Create(ctx, &v1alpha1.Forge{
-		ObjectMeta: metav1.ObjectMeta{Name: "github", Namespace: namespace},
+		Name: "github", Namespace: namespace,
 		Spec: v1alpha1.ForgeSpec{
 			Provider:  v1alpha1.ForgeProviderGitHub,
 			BaseURL:   ghURL,
@@ -598,7 +598,7 @@ func fabricateFinding(t *testing.T, cl *cluster, name string, severity v1alpha1.
 	t.Helper()
 	ctx := context.Background()
 	fnd := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+		Name: name, Namespace: namespace,
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "github"},
 			Source:         "ghas",
@@ -659,14 +659,14 @@ func TestRemediationPriorityOrder(t *testing.T) {
 	for _, fnd := range []*v1alpha1.Finding{low, high} {
 		// The pinned source tree each remediation would run against.
 		if err := cl.client.Create(ctx, &v1alpha1.Repository{
-			ObjectMeta: metav1.ObjectMeta{Name: fnd.Name + "-src", Namespace: namespace},
-			Spec:       v1alpha1.RepositorySpec{URL: repoURL},
+			Name: fnd.Name + "-src", Namespace: namespace,
+			Spec: v1alpha1.RepositorySpec{URL: repoURL},
 		}); err != nil {
 			t.Fatal(err)
 		}
 		// The completed analysis the remediation executes.
 		inv := &v1alpha1.Investigation{
-			ObjectMeta: metav1.ObjectMeta{Name: fnd.Name + "-inv-1", Namespace: namespace},
+			Name: fnd.Name + "-inv-1", Namespace: namespace,
 			Spec: v1alpha1.InvestigationSpec{
 				FindingRef:    v1alpha1.ObjectReference{Name: fnd.Name, UID: fnd.UID},
 				Attempt:       1,
@@ -689,7 +689,7 @@ func TestRemediationPriorityOrder(t *testing.T) {
 	// OpenAI model on the codex harness, so its Job must run the codex runner.
 	mkRem := func(fnd *v1alpha1.Finding, prio int32, model, harness string) {
 		if err := cl.client.Create(ctx, &v1alpha1.Remediation{
-			ObjectMeta: metav1.ObjectMeta{Name: fnd.Name + "-rem-1", Namespace: namespace},
+			Name: fnd.Name + "-rem-1", Namespace: namespace,
 			Spec: v1alpha1.RemediationSpec{
 				FindingRef:       v1alpha1.ObjectReference{Name: fnd.Name, UID: fnd.UID},
 				InvestigationRef: v1alpha1.ObjectReference{Name: fnd.Name + "-inv-1"},
@@ -783,11 +783,9 @@ func TestSignalsRollupTTL(t *testing.T) {
 	// head ref (patchy/finding-cccccccccc-1); the rollup finalizers gate its
 	// deletion on the statistics being recorded.
 	merged := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:       "finding-cccccccccc-1",
-			Namespace:  namespace,
-			Finalizers: []string{v1alpha1.FinalizerRollupTotal, v1alpha1.FinalizerRollupRepository},
-		},
+		Name:       "finding-cccccccccc-1",
+		Namespace:  namespace,
+		Finalizers: []string{v1alpha1.FinalizerRollupTotal, v1alpha1.FinalizerRollupRepository},
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "github"},
 			Source:         "ghas",

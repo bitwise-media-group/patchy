@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -44,7 +43,7 @@ func testGenericIntegration(name string, mutate ...func(*v1alpha1.GenericIntegra
 		m(g)
 	}
 	return &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy"},
+		Name: name, Namespace: "patchy",
 		Spec: v1alpha1.IntegrationSpec{
 			Provider:  v1alpha1.IntegrationProviderGeneric,
 			SecretRef: &v1alpha1.LocalSecretReference{Name: name + "-creds"},
@@ -55,8 +54,8 @@ func testGenericIntegration(name string, mutate ...func(*v1alpha1.GenericIntegra
 
 func genericSecret(name, secret string) *corev1.Secret {
 	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: name + "-creds", Namespace: "patchy"},
-		Data:       map[string][]byte{ghsecret.KeyWebhookSecret: []byte(secret)},
+		Name: name + "-creds", Namespace: "patchy",
+		Data: map[string][]byte{ghsecret.KeyWebhookSecret: []byte(secret)},
 	}
 }
 
@@ -242,7 +241,7 @@ func TestValidateGeneric(t *testing.T) {
 		{
 			"missing webhook secret key",
 			testGenericIntegration("warehouse"),
-			&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "warehouse-creds", Namespace: "patchy"}},
+			&corev1.Secret{Name: "warehouse-creds", Namespace: "patchy"},
 			"missing key webhookSecret",
 		},
 		{

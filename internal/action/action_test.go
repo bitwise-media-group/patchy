@@ -22,7 +22,7 @@ func at(d time.Duration) metav1.Time { return metav1.NewTime(testClock.Add(d)) }
 // finding is a minimal Finding in the given phase.
 func finding(phase v1alpha1.Phase, mutate ...func(*v1alpha1.Finding)) *v1alpha1.Finding {
 	f := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Name: "fnd-1", Namespace: "patchy"},
+		Name: "fnd-1", Namespace: "patchy",
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			Source:         "github-code-scanning",

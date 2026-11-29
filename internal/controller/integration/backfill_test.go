@@ -14,7 +14,6 @@ import (
 
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -89,8 +88,8 @@ func newBackfillReconciler(
 
 func backfillRequest(repos ...string) *v1alpha1.BackfillRequest {
 	return &v1alpha1.BackfillRequest{
-		ObjectMeta: metav1.ObjectMeta{Name: "backfill-1", Namespace: "patchy",
-			CreationTimestamp: metav1.NewTime(testClock)},
+		Name: "backfill-1", Namespace: "patchy",
+		CreationTimestamp: metav1.NewTime(testClock),
 		Spec: v1alpha1.BackfillRequestSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			RequestedBy:    "dev",
@@ -101,7 +100,7 @@ func backfillRequest(repos ...string) *v1alpha1.BackfillRequest {
 
 func reconcileBackfill(t *testing.T, r *BackfillReconciler) (ctrl.Result, *v1alpha1.BackfillRequest) {
 	t.Helper()
-	req := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "patchy", Name: "backfill-1"}}
+	req := ctrl.Request{Namespace: "patchy", Name: "backfill-1"}
 	res, err := r.Reconcile(t.Context(), req)
 	if err != nil {
 		t.Fatalf("Reconcile() error = %v", err)

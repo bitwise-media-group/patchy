@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 )
 
@@ -64,7 +62,7 @@ func TestDebounceCoalesces(t *testing.T) {
 
 func TestResourceChanged(t *testing.T) {
 	at := func(rv string) *v1alpha1.Finding {
-		return &v1alpha1.Finding{ObjectMeta: metav1.ObjectMeta{Name: "f", ResourceVersion: rv}}
+		return &v1alpha1.Finding{Name: "f", ResourceVersion: rv}
 	}
 	cases := []struct {
 		name     string

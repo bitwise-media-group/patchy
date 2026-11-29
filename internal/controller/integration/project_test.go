@@ -14,7 +14,6 @@ import (
 
 	"github.com/google/go-github/v93/github"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -135,10 +134,8 @@ func (f *fakeTracker) ResolveSecretAlert(_ context.Context, _ ghclient.Repo, num
 // projectable is a Finding ready for projection.
 func projectable(phase v1alpha1.Phase) *v1alpha1.Finding {
 	return &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: "finding-aa-1", Namespace: "patchy",
-			Labels: map[string]string{v1alpha1.LabelKeyHash: "aa"},
-		},
+		Name: "finding-aa-1", Namespace: "patchy",
+		Labels: map[string]string{v1alpha1.LabelKeyHash: "aa"},
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			TrackingRef:    &v1alpha1.LocalObjectReference{Name: "gh"},
@@ -178,7 +175,7 @@ func newProjector(t *testing.T, tracker *fakeTracker, objs ...client.Object) (*F
 func reconcileFinding(t *testing.T, r *FindingReconciler) {
 	t.Helper()
 	if _, err := r.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: "finding-aa-1"},
+		Namespace: "patchy", Name: "finding-aa-1",
 	}); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}

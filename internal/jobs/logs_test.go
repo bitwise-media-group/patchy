@@ -13,7 +13,6 @@ import (
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/bitwise-media-group/patchy/internal/envelope"
@@ -47,11 +46,9 @@ func jobPod(jobName string) *corev1.Pod {
 
 func jobPodInState(jobName string, phase corev1.PodPhase, agent corev1.ContainerState) *corev1.Pod {
 	return &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      jobName + "-x7k2p",
-			Namespace: "patchy-agents",
-			Labels:    map[string]string{"batch.kubernetes.io/job-name": jobName},
-		},
+		Name:      jobName + "-x7k2p",
+		Namespace: "patchy-agents",
+		Labels:    map[string]string{"batch.kubernetes.io/job-name": jobName},
 		Status: corev1.PodStatus{
 			Phase:             phase,
 			ContainerStatuses: []corev1.ContainerStatus{{Name: "agent", State: agent}},
@@ -61,7 +58,7 @@ func jobPodInState(jobName string, phase corev1.PodPhase, agent corev1.Container
 
 // bareJob is a Job object with no terminal condition: still running.
 func bareJob(jobName string) *batchv1.Job {
-	return &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: jobName, Namespace: "patchy-agents"}}
+	return &batchv1.Job{Name: jobName, Namespace: "patchy-agents"}
 }
 
 func eventLine(t *testing.T, e envelope.Event) string {
@@ -79,7 +76,7 @@ func investigationEvent(finding string) envelope.Event {
 		Repo:    "octo/repo",
 		Finding: finding,
 		Investigation: &envelope.Investigation{
-			Stage:          envelope.Stage{Outcome: envelope.OutcomeOK, Harness: "claude", Model: "claude-sonnet-5"},
+			Outcome: envelope.OutcomeOK, Harness: "claude", Model: "claude-sonnet-5",
 			Recommendation: "remediate",
 		},
 	}
@@ -91,7 +88,7 @@ func remediationEvent(finding string) envelope.Event {
 		Repo:    "octo/repo",
 		Finding: finding,
 		Remediation: &envelope.Remediation{
-			Stage:   envelope.Stage{Outcome: envelope.OutcomeOK, Harness: "claude", Model: "claude-sonnet-5"},
+			Outcome: envelope.OutcomeOK, Harness: "claude", Model: "claude-sonnet-5",
 			Success: true,
 			Branch:  "patchy/" + finding,
 		},

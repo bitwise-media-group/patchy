@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
@@ -32,8 +31,8 @@ func archivedRemediation() []client.Object {
 		objects = append(objects, v1alpha1.ArchiveObject{Name: n, Key: archivePrefix + "/" + n})
 	}
 	return []client.Object{&v1alpha1.Remediation{
-		ObjectMeta: metav1.ObjectMeta{Name: "finding-aa-1-rem-1", Namespace: "patchy"},
-		Spec:       v1alpha1.RemediationSpec{FindingRef: v1alpha1.ObjectReference{Name: "finding-aa-1"}, Attempt: 1},
+		Name: "finding-aa-1-rem-1", Namespace: "patchy",
+		Spec: v1alpha1.RemediationSpec{FindingRef: v1alpha1.ObjectReference{Name: "finding-aa-1"}, Attempt: 1},
 		Status: v1alpha1.RemediationStatus{
 			Phase: v1alpha1.RunComplete,
 			Stage: &v1alpha1.StageResult{

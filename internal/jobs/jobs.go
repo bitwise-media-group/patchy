@@ -359,9 +359,9 @@ func buildSecret(name, namespace string, spec Spec) (*corev1.Secret, error) {
 		data[secretKeySecrets] = raw
 	}
 	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: jobLabels(spec)},
-		Type:       corev1.SecretTypeOpaque,
-		Data:       data,
+		Name: name, Namespace: namespace, Labels: jobLabels(spec),
+		Type: corev1.SecretTypeOpaque,
+		Data: data,
 	}, nil
 }
 
@@ -378,12 +378,10 @@ func (c *Client) buildJob(name string, spec Spec) (*batchv1.Job, error) {
 	ann := map[string]string{annotationRepo: spec.Repo}
 
 	job := &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:        name,
-			Namespace:   c.cfg.Namespace,
-			Labels:      lbls,
-			Annotations: maps.Clone(ann),
-		},
+		Name:        name,
+		Namespace:   c.cfg.Namespace,
+		Labels:      lbls,
+		Annotations: maps.Clone(ann),
 		Spec: batchv1.JobSpec{
 			// Retries are the issue state machine's job, not the Job
 			// controller's.
@@ -418,11 +416,10 @@ func (c *Client) buildJob(name string, spec Spec) (*batchv1.Job, error) {
 // read-only), and the per-Job Secret for the init container.
 func volumes(secretName string) []corev1.Volume {
 	return []corev1.Volume{
-		{Name: volWorkspace, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
-		{Name: volTmp, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
-		{Name: volInput, VolumeSource: corev1.VolumeSource{
-			Secret: &corev1.SecretVolumeSource{SecretName: secretName},
-		}},
+		{Name: volWorkspace, EmptyDir: &corev1.EmptyDirVolumeSource{}},
+		{Name: volTmp, EmptyDir: &corev1.EmptyDirVolumeSource{}},
+		{Name: volInput,
+			Secret: &corev1.SecretVolumeSource{SecretName: secretName}},
 	}
 }
 
@@ -437,16 +434,14 @@ func (c *Client) podVolumes(secretName string, runner Runner, tokenTTL int64) []
 	}
 	return append(vols, corev1.Volume{
 		Name: volBrokerToken,
-		VolumeSource: corev1.VolumeSource{
-			Projected: &corev1.ProjectedVolumeSource{
-				Sources: []corev1.VolumeProjection{{
-					ServiceAccountToken: &corev1.ServiceAccountTokenProjection{
-						Audience:          c.cfg.BrokerAudience,
-						ExpirationSeconds: new(tokenTTL),
-						Path:              "token",
-					},
-				}},
-			},
+		Projected: &corev1.ProjectedVolumeSource{
+			Sources: []corev1.VolumeProjection{{
+				ServiceAccountToken: &corev1.ServiceAccountTokenProjection{
+					Audience:          c.cfg.BrokerAudience,
+					ExpirationSeconds: new(tokenTTL),
+					Path:              "token",
+				},
+			}},
 		},
 	})
 }
@@ -647,8 +642,8 @@ func (c *Client) agentEnv(runner Runner, spec Spec) []corev1.EnvVar {
 	}
 	return append(env, corev1.EnvVar{Name: runner.SecretEnv, ValueFrom: &corev1.EnvVarSource{
 		SecretKeyRef: &corev1.SecretKeySelector{
-			LocalObjectReference: corev1.LocalObjectReference{Name: runner.Secret},
-			Key:                  runner.SecretKey,
+			Name: runner.Secret,
+			Key:  runner.SecretKey,
 		},
 	}})
 }

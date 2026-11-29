@@ -56,8 +56,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		var se *statusError
-		if errors.As(err, &se) {
+		if se, ok := errors.AsType[*statusError](err); ok {
 			http.Error(w, se.msg, se.code)
 			return
 		}

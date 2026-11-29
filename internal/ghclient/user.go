@@ -122,8 +122,7 @@ func userToken(t *oauth2.Token) *UserToken {
 // classifyOAuth separates "the grant is bad" (an OAuth error response: an
 // expired code, a used refresh token) from transport failures.
 func classifyOAuth(err error) error {
-	var re *oauth2.RetrieveError
-	if errors.As(err, &re) {
+	if re, ok := errors.AsType[*oauth2.RetrieveError](err); ok {
 		if re.ErrorCode != "" || re.Response == nil || re.Response.StatusCode < 500 {
 			msg := re.ErrorCode
 			if re.ErrorDescription != "" {

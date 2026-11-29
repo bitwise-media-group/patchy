@@ -100,13 +100,11 @@ func (s *Server) token(email, audience string, verified bool, expiry time.Time) 
 		Email    string `json:"email"`
 		Verified bool   `json:"email_verified"`
 	}{
-		Claims: jwt.Claims{
-			Issuer:   s.URL,
-			Subject:  email,
-			Audience: jwt.Audience{audience},
-			IssuedAt: jwt.NewNumericDate(now),
-			Expiry:   jwt.NewNumericDate(expiry),
-		},
+		Issuer:   s.URL,
+		Subject:  email,
+		Audience: jwt.Audience{audience},
+		IssuedAt: jwt.NewNumericDate(now),
+		Expiry:   jwt.NewNumericDate(expiry),
 		Email:    email,
 		Verified: verified,
 	}

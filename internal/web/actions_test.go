@@ -29,7 +29,7 @@ import (
 // actionFinding is a minimal finding in the given phase.
 func actionFinding(phase v1alpha1.Phase, mutate ...func(*v1alpha1.Finding)) *v1alpha1.Finding {
 	f := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{Name: "fnd-1", Namespace: "patchy"},
+		Name: "fnd-1", Namespace: "patchy",
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: "gh"},
 			Source:         "github-code-scanning",

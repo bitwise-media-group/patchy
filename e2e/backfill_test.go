@@ -11,7 +11,6 @@ import (
 
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -152,7 +151,7 @@ func backfillCheckRepeat(t *testing.T, cl *cluster, second string) {
 func createBackfillRequest(t *testing.T, cl *cluster, integration, by string, repos ...string) string {
 	t.Helper()
 	bfr := &v1alpha1.BackfillRequest{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, GenerateName: "backfill-"},
+		Namespace: namespace, GenerateName: "backfill-",
 		Spec: v1alpha1.BackfillRequestSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: integration},
 			RequestedBy:    by,

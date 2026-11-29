@@ -136,9 +136,9 @@ func (c *Client) CreateEval(ctx context.Context, spec EvalSpec) (string, error) 
 // the prepare container stages for the agent.
 func buildEvalSecret(name, namespace string, spec EvalSpec) *corev1.Secret {
 	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: evalLabels(spec)},
-		Type:       corev1.SecretTypeOpaque,
-		Data:       map[string][]byte{secretKeyUnit: spec.UnitJSON},
+		Name: name, Namespace: namespace, Labels: evalLabels(spec),
+		Type: corev1.SecretTypeOpaque,
+		Data: map[string][]byte{secretKeyUnit: spec.UnitJSON},
 	}
 }
 
@@ -166,11 +166,9 @@ func (c *Client) buildEvalJob(name string, spec EvalSpec) (*batchv1.Job, error) 
 	}
 
 	job := &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: c.cfg.Namespace,
-			Labels:    lbls,
-		},
+		Name:      name,
+		Namespace: c.cfg.Namespace,
+		Labels:    lbls,
 		Spec: batchv1.JobSpec{
 			// Retries are the unit reconciler's decision, never the Job
 			// controller's.
@@ -285,8 +283,8 @@ func (c *Client) evalAgentContainer(runner Runner, res corev1.ResourceRequiremen
 			Name: runner.SecretEnv,
 			ValueFrom: &corev1.EnvVarSource{
 				SecretKeyRef: &corev1.SecretKeySelector{
-					LocalObjectReference: corev1.LocalObjectReference{Name: runner.Secret},
-					Key:                  runner.SecretKey,
+					Name: runner.Secret,
+					Key:  runner.SecretKey,
 				},
 			},
 		})

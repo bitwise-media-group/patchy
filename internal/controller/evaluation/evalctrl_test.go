@@ -42,8 +42,8 @@ func unitPlan(harness string) v1alpha1.UnitPlan {
 
 func testEval(units ...v1alpha1.UnitPlan) *v1alpha1.Evaluation {
 	return &v1alpha1.Evaluation{
-		ObjectMeta: metav1.ObjectMeta{Name: "eval-1", Namespace: "patchy", UID: "eval-uid-1"},
-		Spec:       v1alpha1.EvaluationSpec{Submitter: "dev@example.com", Units: units},
+		Name: "eval-1", Namespace: "patchy", UID: "eval-uid-1",
+		Spec: v1alpha1.EvaluationSpec{Submitter: "dev@example.com", Units: units},
 	}
 }
 
@@ -113,7 +113,7 @@ func newUnitReconciler(c client.Client, runner *fakeRunner, ws fakeWorkspaces) *
 func reconcileUnit(t *testing.T, r *UnitReconciler, name string) ctrl.Result {
 	t.Helper()
 	res, err := r.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: name},
+		Namespace: "patchy", Name: name,
 	})
 	if err != nil {
 		t.Fatalf("Reconcile(%s): %v", name, err)
@@ -160,7 +160,7 @@ func TestGateCreatesChildrenIdempotently(t *testing.T) {
 
 	for range 2 { // twice: idempotent
 		if _, err := g.Reconcile(t.Context(), ctrl.Request{
-			NamespacedName: types.NamespacedName{Namespace: "patchy", Name: "eval-1"},
+			Namespace: "patchy", Name: "eval-1",
 		}); err != nil {
 			t.Fatalf("Reconcile: %v", err)
 		}
@@ -202,7 +202,7 @@ func TestGateSettlesHarnessUnavailable(t *testing.T) {
 		EnabledHarnesses: []string{"claude"}, Now: func() time.Time { return clock }}
 
 	if _, err := g.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: "eval-1"},
+		Namespace: "patchy", Name: "eval-1",
 	}); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
@@ -219,11 +219,9 @@ func TestSchedulerRespectsSlots(t *testing.T) {
 	objs = append(objs, eval)
 	for i := range 3 {
 		objs = append(objs, &v1alpha1.EvaluationUnit{
-			ObjectMeta: metav1.ObjectMeta{
-				Name: UnitName("eval-1", i), Namespace: "patchy",
-				Labels:            map[string]string{v1alpha1.LabelEvaluation: "eval-1"},
-				CreationTimestamp: metav1.NewTime(clock.Add(time.Duration(i) * time.Second)),
-			},
+			Name: UnitName("eval-1", i), Namespace: "patchy",
+			Labels:            map[string]string{v1alpha1.LabelEvaluation: "eval-1"},
+			CreationTimestamp: metav1.NewTime(clock.Add(time.Duration(i) * time.Second)),
 			Spec: v1alpha1.EvaluationUnitSpec{
 				EvaluationRef: v1alpha1.ObjectReference{Name: "eval-1", UID: "eval-uid-1"},
 				Index:         int32(i),
@@ -256,11 +254,9 @@ func TestSchedulerRespectsSlots(t *testing.T) {
 func runningUnit(jobRef *v1alpha1.JobReference) *v1alpha1.EvaluationUnit {
 	const index = int32(0)
 	u := &v1alpha1.EvaluationUnit{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: UnitName("eval-1", int(index)), Namespace: "patchy",
-			Labels:     map[string]string{v1alpha1.LabelEvaluation: "eval-1"},
-			Finalizers: []string{v1alpha1.FinalizerJobs},
-		},
+		Name: UnitName("eval-1", int(index)), Namespace: "patchy",
+		Labels:     map[string]string{v1alpha1.LabelEvaluation: "eval-1"},
+		Finalizers: []string{v1alpha1.FinalizerJobs},
 		Spec: v1alpha1.EvaluationUnitSpec{
 			EvaluationRef: v1alpha1.ObjectReference{Name: "eval-1", UID: "eval-uid-1"},
 			Index:         index,
@@ -481,7 +477,7 @@ func TestTTLDeletesExpired(t *testing.T) {
 	r := &TTLReconciler{Client: c, Namespace: "patchy", TTL: -1, Now: func() time.Time { return clock }}
 
 	if _, err := r.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: "eval-1"},
+		Namespace: "patchy", Name: "eval-1",
 	}); err != nil {
 		t.Fatalf("Reconcile: %v", err)
 	}
@@ -503,7 +499,7 @@ func TestTTLWaitsAndHonorsSpecOverride(t *testing.T) {
 	r := &TTLReconciler{Client: c, Namespace: "patchy", TTL: -1, Now: func() time.Time { return clock }}
 
 	res, err := r.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: "eval-1"},
+		Namespace: "patchy", Name: "eval-1",
 	})
 	if err != nil {
 		t.Fatalf("Reconcile: %v", err)

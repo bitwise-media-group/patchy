@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -22,7 +21,7 @@ var testClock = time.Date(2026, 7, 21, 12, 0, 0, 0, time.UTC)
 
 func testIntegration() *v1alpha1.Integration {
 	return &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: "gh", Namespace: "patchy"},
+		Name: "gh", Namespace: "patchy",
 		Spec: v1alpha1.IntegrationSpec{
 			Provider:  v1alpha1.IntegrationProviderGitHub,
 			SecretRef: &v1alpha1.LocalSecretReference{Name: "creds"},

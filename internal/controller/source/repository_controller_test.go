@@ -46,7 +46,7 @@ func (f *fakeForgeClient) Tarball(context.Context, ghclient.Repo, string) (io.Re
 
 func testForge(name string) *v1alpha1.Forge {
 	return &v1alpha1.Forge{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy"},
+		Name: name, Namespace: "patchy",
 		Spec: v1alpha1.ForgeSpec{
 			Provider:  v1alpha1.ForgeProviderGitHub,
 			SecretRef: v1alpha1.LocalSecretReference{Name: "creds"},
@@ -56,8 +56,8 @@ func testForge(name string) *v1alpha1.Forge {
 
 func testRepository() *v1alpha1.Repository {
 	return &v1alpha1.Repository{
-		ObjectMeta: metav1.ObjectMeta{Name: "finding-ab-1-src", Namespace: "patchy"},
-		Spec:       v1alpha1.RepositorySpec{URL: "https://github.com/acme/orders"},
+		Name: "finding-ab-1-src", Namespace: "patchy",
+		Spec: v1alpha1.RepositorySpec{URL: "https://github.com/acme/orders"},
 	}
 }
 
@@ -88,7 +88,7 @@ const repoName = "finding-ab-1-src"
 func reconcile(t *testing.T, r *RepositoryReconciler) ctrl.Result {
 	t.Helper()
 	res, err := r.Reconcile(t.Context(), ctrl.Request{
-		NamespacedName: types.NamespacedName{Namespace: "patchy", Name: repoName},
+		Namespace: "patchy", Name: repoName,
 	})
 	if err != nil {
 		t.Fatalf("Reconcile(%s): %v", repoName, err)

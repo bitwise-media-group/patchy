@@ -106,8 +106,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	case apierrors.IsNotFound(err):
 		http.Error(w, fmt.Sprintf("finding %s not found", name), http.StatusNotFound)
 	default:
-		var se *statusError
-		if errors.As(err, &se) {
+		if se, ok := errors.AsType[*statusError](err); ok {
 			http.Error(w, se.msg, se.code)
 			return
 		}

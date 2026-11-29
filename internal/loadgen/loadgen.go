@@ -147,17 +147,15 @@ func Finding(i int, o Opts) *v1alpha1.Finding {
 	created := metav1.NewTime(baseTime.Add(time.Duration(i) * time.Second))
 
 	fnd := &v1alpha1.Finding{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:              FindingName(i, o),
-			Namespace:         Namespace,
-			CreationTimestamp: created,
-			Labels: map[string]string{
-				v1alpha1.LabelKeyHash:     hash,
-				v1alpha1.LabelSource:      SourceID,
-				v1alpha1.LabelIntegration: IntegrationName,
-				v1alpha1.LabelSeverity:    string(severity),
-				v1alpha1.LabelRepoHash:    hashOf(repoURL),
-			},
+		Name:              FindingName(i, o),
+		Namespace:         Namespace,
+		CreationTimestamp: created,
+		Labels: map[string]string{
+			v1alpha1.LabelKeyHash:     hash,
+			v1alpha1.LabelSource:      SourceID,
+			v1alpha1.LabelIntegration: IntegrationName,
+			v1alpha1.LabelSeverity:    string(severity),
+			v1alpha1.LabelRepoHash:    hashOf(repoURL),
 		},
 		Spec: v1alpha1.FindingSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: IntegrationName},
@@ -264,12 +262,10 @@ func Rollups(n int) []v1alpha1.FindingRollup {
 		first := metav1.NewTime(baseTime)
 		last := metav1.NewTime(baseTime.Add(time.Duration(i+1) * time.Hour))
 		fr := v1alpha1.FindingRollup{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      rollupName(scope, i),
-				Namespace: Namespace,
-				Labels:    map[string]string{v1alpha1.LabelScope: string(scope.Type)},
-			},
-			Spec: v1alpha1.FindingRollupSpec{Scope: scope},
+			Name:      rollupName(scope, i),
+			Namespace: Namespace,
+			Labels:    map[string]string{v1alpha1.LabelScope: string(scope.Type)},
+			Spec:      v1alpha1.FindingRollupSpec{Scope: scope},
 			Status: v1alpha1.FindingRollupStatus{
 				SchemaVersion:  v1alpha1.RollupSchemaVersion,
 				FirstProcessed: &first,
@@ -304,13 +300,11 @@ func Investigations(n int, o Opts) []v1alpha1.Investigation {
 		started := metav1.NewTime(baseTime.Add(time.Duration(i) * time.Second))
 		finished := metav1.NewTime(started.Add(5 * time.Minute))
 		inv := v1alpha1.Investigation{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      finding + "-inv-1",
-				Namespace: Namespace,
-				Labels: map[string]string{
-					v1alpha1.LabelFinding: finding,
-					v1alpha1.LabelAttempt: "1",
-				},
+			Name:      finding + "-inv-1",
+			Namespace: Namespace,
+			Labels: map[string]string{
+				v1alpha1.LabelFinding: finding,
+				v1alpha1.LabelAttempt: "1",
 			},
 			Spec: v1alpha1.InvestigationSpec{
 				FindingRef: v1alpha1.ObjectReference{Name: finding},

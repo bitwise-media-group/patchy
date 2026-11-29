@@ -13,9 +13,9 @@ import (
 // wins, '*' stays within one segment, and "**" is the catch-all.
 func TestMatchVerifyRule(t *testing.T) {
 	rules := []spec.ImageVerifyRule{
-		{Match: "ghcr.io/acme/*", VerifyRule: spec.VerifyRule{Provider: "cosign-keyless"}},
-		{Match: "ghcr.io/acme/**", VerifyRule: spec.VerifyRule{Provider: "cosign-key"}},
-		{Match: "**", VerifyRule: spec.VerifyRule{Provider: "none"}},
+		{Match: "ghcr.io/acme/*", Provider: "cosign-keyless"},
+		{Match: "ghcr.io/acme/**", Provider: "cosign-key"},
+		{Match: "**", Provider: "none"},
 	}
 	tests := []struct {
 		source, want string

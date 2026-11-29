@@ -87,18 +87,16 @@ func ConfigMap(namespace string, labels map[string]string, owner client.Object,
 	}
 	yes := true
 	return &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      NameFor(owner.GetName()),
-			Namespace: namespace,
-			Labels:    labels,
-			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: gvk.APIVersion,
-				Kind:       gvk.Kind,
-				Name:       owner.GetName(),
-				UID:        owner.GetUID(),
-				Controller: &yes,
-			}},
-		},
+		Name:      NameFor(owner.GetName()),
+		Namespace: namespace,
+		Labels:    labels,
+		OwnerReferences: []metav1.OwnerReference{{
+			APIVersion: gvk.APIVersion,
+			Kind:       gvk.Kind,
+			Name:       owner.GetName(),
+			UID:        owner.GetUID(),
+			Controller: &yes,
+		}},
 		BinaryData: map[string][]byte{DataKey: raw},
 	}, nil
 }

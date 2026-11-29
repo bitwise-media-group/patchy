@@ -15,7 +15,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -45,7 +44,7 @@ func completedInvestigation(t *testing.T) []client.Object {
 	}
 	return []client.Object{
 		&v1alpha1.Investigation{
-			ObjectMeta: metav1.ObjectMeta{Name: "finding-aa-1-inv-1", Namespace: "patchy"},
+			Name: "finding-aa-1-inv-1", Namespace: "patchy",
 			Spec: v1alpha1.InvestigationSpec{
 				FindingRef: v1alpha1.ObjectReference{Name: "finding-aa-1"}, Attempt: 1,
 			},
@@ -58,7 +57,7 @@ func completedInvestigation(t *testing.T) []client.Object {
 			},
 		},
 		&corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{Name: "finding-aa-1-inv-1-transcript", Namespace: "patchy"},
+			Name: "finding-aa-1-inv-1-transcript", Namespace: "patchy",
 			BinaryData: map[string][]byte{transcriptstore.DataKey: raw},
 		},
 	}
@@ -68,7 +67,7 @@ func completedInvestigation(t *testing.T) []client.Object {
 func runningInvestigation() []client.Object {
 	return []client.Object{
 		&v1alpha1.Investigation{
-			ObjectMeta: metav1.ObjectMeta{Name: "finding-aa-1-inv-1", Namespace: "patchy"},
+			Name: "finding-aa-1-inv-1", Namespace: "patchy",
 			Spec: v1alpha1.InvestigationSpec{
 				FindingRef: v1alpha1.ObjectReference{Name: "finding-aa-1"}, Attempt: 1,
 			},
@@ -288,7 +287,7 @@ func TestTranscriptPrefersPersistedOverLive(t *testing.T) {
 
 func TestTranscriptEmptyWhenNothingRecorded(t *testing.T) {
 	inv := &v1alpha1.Investigation{
-		ObjectMeta: metav1.ObjectMeta{Name: "finding-aa-1-inv-1", Namespace: "patchy"},
+		Name: "finding-aa-1-inv-1", Namespace: "patchy",
 		Spec: v1alpha1.InvestigationSpec{
 			FindingRef: v1alpha1.ObjectReference{Name: "finding-aa-1"}, Attempt: 1,
 		},

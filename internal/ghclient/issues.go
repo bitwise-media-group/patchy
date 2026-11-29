@@ -83,7 +83,7 @@ func (c *Client) EditComment(ctx context.Context, repo Repo, commentID int64, bo
 
 // ListComments returns every comment on the issue, following pagination.
 func (c *Client) ListComments(ctx context.Context, repo Repo, number int) ([]*Comment, error) {
-	opts := &github.IssueListCommentsOptions{ListOptions: github.ListOptions{PerPage: listPageSize}}
+	opts := &github.IssueListCommentsOptions{PerPage: listPageSize}
 	var out []*Comment
 	for {
 		page, resp, err := c.gh.Issues.ListComments(ctx, repo.Owner, repo.Name, number, opts)

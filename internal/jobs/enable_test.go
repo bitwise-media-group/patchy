@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -19,7 +18,7 @@ func secret(name string, keys ...string) *corev1.Secret {
 	for _, k := range keys {
 		data[k] = []byte("x")
 	}
-	return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "patchy-agents"}, Data: data}
+	return &corev1.Secret{Name: name, Namespace: "patchy-agents", Data: data}
 }
 
 func fleet() map[string]Runner {

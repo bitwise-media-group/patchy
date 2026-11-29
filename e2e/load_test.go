@@ -162,13 +162,13 @@ func seedLoadIntegration(t *testing.T, cl *cluster) {
 	t.Helper()
 	ctx := t.Context()
 	if err := cl.client.Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "patchy-loadgen", Namespace: namespace},
+		Name: "patchy-loadgen", Namespace: namespace,
 		StringData: map[string]string{"webhookSecret": loadSecret},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := cl.client.Create(ctx, &v1alpha1.Integration{
-		ObjectMeta: metav1.ObjectMeta{Name: "loadgen", Namespace: namespace},
+		Name: "loadgen", Namespace: namespace,
 		Spec: v1alpha1.IntegrationSpec{
 			Provider:  v1alpha1.IntegrationProviderGeneric,
 			SecretRef: &v1alpha1.LocalSecretReference{Name: "patchy-loadgen"},

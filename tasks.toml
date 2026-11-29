@@ -4,24 +4,42 @@
 # ---- repo-local tasks (the long tail the library intentionally omits) -------
 
 # Overrides the archetype's go-lint (.mise/archetypes/go/scripts/lint.sh:
-# golangci-lint plus a bare `govulncheck ./...`, once per GOOS in vars.goos,
-# patchy sets none, so the host's only). The golangci-lint pass is the same;
-# the override exists for govulncheck, which runs through hack/govulncheck.sh
+# go fix -diff, golangci-lint and a bare `govulncheck ./...`, once per GOOS in
+# vars.goos, patchy sets none, so the host's only). The go fix -diff and
+# golangci-lint passes are the same; go fix -diff fails while a modernization
+# `make fmt` would apply is outstanding. The override exists for govulncheck,
+# which runs through hack/govulncheck.sh
 # so it can carry a reviewed acceptance list for advisories with no fix
 # (currently empty; see the script for how to accept one with a rationale
 # and a re-review trigger). A bare govulncheck has no ignore mechanism.
-# The e2e module is linted too, with the same config: it is a separate module,
-# so the root `golangci-lint run` never reaches it. Its tidiness is checked
+# The e2e module is linted (and, by the go-fmt override below, formatted) too,
+# with the same config: it is a separate module, so the root `go fix` and
+# `golangci-lint run` never reach it. Its tidiness is checked
 # first: e2e replaces the root module, so a root dependency bump (or a rebase
 # onto one) leaves e2e/go.mod stale, and golangci-lint then reports only a
 # misleading "no go files to analyze". `go mod tidy -diff` names the drift.
 [go-lint]
 hide = true
 dir = "{{cwd}}"
+env = { TOOLCHAIN_GO_FIX_FLAGS = "{{vars.go_fix_flags}}" }
 run = [
+  "go fix -diff $TOOLCHAIN_GO_FIX_FLAGS ./...",
   "golangci-lint run",
-  "cd e2e && go mod tidy -diff && golangci-lint run",
+  "cd e2e && go mod tidy -diff && go fix -diff $TOOLCHAIN_GO_FIX_FLAGS ./... && golangci-lint run",
   "hack/govulncheck.sh",
+]
+
+# Overrides the archetype's go-fmt to cover the e2e module as well, for the
+# same reason: go fmt, go fix (Go's modernize analyzers, as gopls offers
+# them) and golangci-lint's fixes, in the root module and then in e2e.
+[go-fmt]
+hide = true
+dir = "{{cwd}}"
+run = [
+  "go fmt ./...",
+  "go fix {{vars.go_fix_flags}} ./...",
+  "golangci-lint run --fix",
+  "cd e2e && go fmt ./... && go fix {{vars.go_fix_flags}} ./... && golangci-lint run --fix",
 ]
 
 # Overrides the archetype's tidy to cover the e2e module as well, for the

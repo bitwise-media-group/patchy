@@ -24,6 +24,11 @@ const (
 	// ConditionRetried marks a Finding whose spec.retry was consumed: a
 	// human recovered it from Failed. The message carries the requester.
 	ConditionRetried = "Retried"
+	// ConditionRechecked marks a Finding whose spec.recheck was consumed: a
+	// human sent a handed-off finding back to have its repository looked for
+	// again. The message carries the requester and any repository they
+	// named.
+	ConditionRechecked = "Rechecked"
 	// ConditionForgeResolved reports whether the Finding's repository resolved
 	// to exactly one Forge (False reasons: NoRepository, NoForgeMatch,
 	// Ambiguous). Parked findings are re-queued when Forges change.

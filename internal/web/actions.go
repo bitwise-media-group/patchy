@@ -4,11 +4,15 @@
 package web
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
@@ -76,18 +80,27 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		via = attrs
 	}
 
+	repo, se := recheckRepository(w, r, verb)
+	if se != nil {
+		http.Error(w, se.msg, se.code)
+		return
+	}
+
 	err = retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		var cur v1alpha1.Finding
 		if err := s.client.Get(r.Context(), types.NamespacedName{Namespace: s.namespace, Name: name}, &cur); err != nil {
 			return err
 		}
-		return s.apply(r, &cur, verb, *id)
+		return s.apply(r, &cur, verb, *id, repo)
 	})
 	switch {
 	case err == nil:
 		attrs := append([]slog.Attr{
 			slog.String("finding", name), slog.String("verb", verb), slog.String("user", id.Username),
 		}, via...)
+		if repo != nil {
+			attrs = append(attrs, slog.String("repository", repo.Name))
+		}
 		s.log.LogAttrs(r.Context(), slog.LevelInfo, "finding action applied", attrs...)
 		writeJSON(w, map[string]any{})
 	case apierrors.IsNotFound(err):
@@ -104,12 +117,64 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// maxActionBody bounds an action's request body. Only recheck reads one, and
+// a repository name is short.
+const maxActionBody = 4 << 10
+
+// recheckRequest is the optional body of a recheck: the repository the user
+// identified, as "owner/name" or a repository URL.
+type recheckRequest struct {
+	Repository string `json:"repository"`
+}
+
+// recheckRepository reads the repository a recheck names, if any. Every
+// other verb, and a recheck with no body, takes none. It runs before the
+// write so a malformed name is a 400, never a half-applied action.
+func recheckRepository(
+	w http.ResponseWriter, r *http.Request, verb string,
+) (*v1alpha1.FindingRepository, *statusError) {
+	if verb != action.VerbRecheck || r.Body == nil {
+		return nil, nil
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxActionBody))
+	if err != nil {
+		return nil, &statusError{code: http.StatusRequestEntityTooLarge, msg: "request body too large"}
+	}
+	if len(bytes.TrimSpace(body)) == 0 {
+		return nil, nil
+	}
+	var req recheckRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		return nil, &statusError{code: http.StatusBadRequest, msg: "request body is not valid JSON"}
+	}
+	if strings.TrimSpace(req.Repository) == "" {
+		return nil, nil
+	}
+	repo, err := action.ParseRepository(req.Repository)
+	if err != nil {
+		return nil, &statusError{code: http.StatusBadRequest, msg: fmt.Sprintf(
+			"%q is not a repository. Use owner/name, or the repository's https URL.", req.Repository)}
+	}
+	return repo, nil
+}
+
 // apply performs one verb against fresh state. The gating lives in
 // internal/action so the CLI applies identical semantics; this maps its
 // outcomes onto HTTP and writes. A no-op (the action's effect is already
-// recorded) skips the write and still reports success.
-func (s *Server) apply(r *http.Request, cur *v1alpha1.Finding, verb string, id auth.Identity) error {
-	changed, err := action.Apply(cur, verb, id.Username, approveNote, s.now())
+// recorded) skips the write and still reports success. repo is the
+// repository a recheck names, nil for every other verb.
+func (s *Server) apply(
+	r *http.Request, cur *v1alpha1.Finding, verb string, id auth.Identity, repo *v1alpha1.FindingRepository,
+) error {
+	var (
+		changed bool
+		err     error
+	)
+	if verb == action.VerbRecheck {
+		changed, err = action.Recheck(cur, id.Username, repo, s.now())
+	} else {
+		changed, err = action.Apply(cur, verb, id.Username, approveNote, s.now())
+	}
 	switch {
 	case errors.Is(err, action.ErrUnavailable):
 		return &statusError{

@@ -5,6 +5,10 @@ package action
 
 import (
 	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -23,6 +27,9 @@ const (
 	VerbApprove = "approve"
 	// VerbRetry recovers a Failed finding to the state it failed from.
 	VerbRetry = "retry"
+	// VerbRecheck sends a finding handed off for want of a repository back
+	// to have one looked for again, optionally naming it.
+	VerbRecheck = "recheck"
 	// VerbExpedite skips the waiting stages: the accumulation window, the
 	// minimum age, and queue position.
 	VerbExpedite = "expedite"
@@ -42,7 +49,7 @@ const (
 )
 
 // ActionVerbs lists the per-finding verbs in the order clients present them.
-var ActionVerbs = []string{VerbApprove, VerbRetry, VerbExpedite, VerbSuspend, VerbResume}
+var ActionVerbs = []string{VerbApprove, VerbRetry, VerbRecheck, VerbExpedite, VerbSuspend, VerbResume}
 
 // AdminVerbs lists the demo-tooling verbs the status page's user menu
 // surfaces, resolved on integrations.
@@ -116,6 +123,9 @@ var (
 	ErrUnavailable = errors.New("action is not available in this phase")
 	// ErrUnknownVerb reports a verb outside ActionVerbs.
 	ErrUnknownVerb = errors.New("unknown action verb")
+	// ErrBadRepository reports a repository a user named that is neither
+	// owner/name nor a repository URL.
+	ErrBadRepository = errors.New("invalid repository")
 )
 
 // Apply records verb on f as user at time now, mutating f's spec only. A
@@ -149,18 +159,7 @@ func Apply(f *v1alpha1.Finding, verb, user, note string, now time.Time) (changed
 		f.Spec.Suspend = false
 
 	case VerbApprove:
-		phase := f.Status.Phase
-		if phase != v1alpha1.PhaseAwaitingApproval && phase != v1alpha1.PhaseHandedOff {
-			return false, ErrUnavailable
-		}
-		// First approval wins, except on a HandedOff finding whose recorded
-		// approval predates completion. That approval can never revive it
-		// (the spawner requires approval newer than completedAt), so a fresh
-		// one replaces it.
-		if f.Spec.Approval != nil && !staleApproval(f) {
-			return false, nil
-		}
-		f.Spec.Approval = &v1alpha1.Approval{By: user, At: metav1.NewTime(now), Note: note}
+		return approve(f, user, note, now)
 
 	case VerbRetry:
 		if v1alpha1.RetryTarget(f) == "" {
@@ -170,6 +169,9 @@ func Apply(f *v1alpha1.Finding, verb, user, note string, now time.Time) (changed
 			return false, nil // a fresh retry is already pending consumption
 		}
 		f.Spec.Retry = &v1alpha1.ActionRequest{By: user, At: metav1.NewTime(now)}
+
+	case VerbRecheck:
+		return Recheck(f, user, nil, now)
 
 	case VerbExpedite:
 		if f.Spec.Expedite != nil {
@@ -184,6 +186,99 @@ func Apply(f *v1alpha1.Finding, verb, user, note string, now time.Time) (changed
 		return false, ErrUnknownVerb
 	}
 	return true, nil
+}
+
+// approve records an approval: it releases an AwaitingApproval hold, or
+// revives a hand-off into the queue.
+func approve(f *v1alpha1.Finding, user, note string, now time.Time) (bool, error) {
+	phase := f.Status.Phase
+	if phase != v1alpha1.PhaseAwaitingApproval && phase != v1alpha1.PhaseHandedOff {
+		return false, ErrUnavailable
+	}
+	// Reviving a hand-off re-queues its remediation, which needs a repository
+	// and an investigation to work from. Without them the approval could never
+	// take effect (remediation-controller's revivable gate), so it is not
+	// offered; a finding handed off for want of a repository takes a recheck
+	// instead.
+	if phase == v1alpha1.PhaseHandedOff && (f.Spec.Repository == nil || f.Status.Investigation == nil) {
+		return false, ErrUnavailable
+	}
+	// First approval wins, except on a HandedOff finding whose recorded
+	// approval predates completion. That approval can never revive it (the
+	// spawner requires approval newer than completedAt), so a fresh one
+	// replaces it.
+	if f.Spec.Approval != nil && !staleApproval(f) {
+		return false, nil
+	}
+	f.Spec.Approval = &v1alpha1.Approval{By: user, At: metav1.NewTime(now), Note: note}
+	return true, nil
+}
+
+// Recheck records a recheck on f as user at time now: context-controller
+// re-runs the enhancer chain and returns the finding to Enhanced. A non-nil
+// repo is the repository the user identified, pinned before the chain runs.
+// Apply's VerbRecheck is this with no repository.
+//
+// Only a finding handed off because no repository was identified takes one.
+// A recheck already pending is left alone unless repo names a different
+// repository, which replaces it: the request is unconsumed, so the newer
+// instruction is the one to act on.
+func Recheck(f *v1alpha1.Finding, user string, repo *v1alpha1.FindingRepository, now time.Time) (bool, error) {
+	if !v1alpha1.Recheckable(f) {
+		return false, ErrUnavailable
+	}
+	if v1alpha1.RecheckRequested(f) && (repo == nil || sameRepository(f.Spec.Recheck.Repository, repo)) {
+		return false, nil
+	}
+	f.Spec.Recheck = &v1alpha1.RecheckRequest{By: user, At: metav1.NewTime(now), Repository: repo}
+	return true, nil
+}
+
+// sameRepository compares two repositories by URL, case-insensitively, as
+// the forge does.
+func sameRepository(a, b *v1alpha1.FindingRepository) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return strings.EqualFold(a.URL, b.URL)
+}
+
+// ParseRepository reads the repository a user names for a recheck: either
+// "owner/name", meaning github.com, or the repository's https URL on any
+// GitHub host ("https://github.example.com/owner/name", with or without
+// ".git"). It checks the shape only. Whether patchy can reach the repository
+// is decided later by the investigation gate's Forge resolution, the same as
+// for a repository a scanner or enhancer names.
+func ParseRepository(s string) (*v1alpha1.FindingRepository, error) {
+	s = strings.TrimSpace(s)
+	host, path := "github.com", s
+	if strings.Contains(s, "://") {
+		u, err := url.Parse(s)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil ||
+			u.RawQuery != "" || u.Fragment != "" {
+			return nil, fmt.Errorf("%w: %q is not an https repository URL", ErrBadRepository, s)
+		}
+		host, path = strings.ToLower(u.Host), u.Path
+	}
+	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
+	owner, name, ok := strings.Cut(path, "/")
+	if !ok || !validSegment(owner) || !validSegment(name) {
+		return nil, fmt.Errorf("%w: %q is not owner/name or a repository URL", ErrBadRepository, s)
+	}
+	return &v1alpha1.FindingRepository{
+		Type: v1alpha1.RepositoryTypeGitHub,
+		URL:  "https://" + host + "/" + owner + "/" + name,
+		Name: owner + "/" + name,
+	}, nil
+}
+
+// repoSegment is one GitHub owner or repository name: letters, digits, and
+// the punctuation GitHub allows.
+var repoSegment = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+// validSegment accepts one owner or name segment, never a path traversal.
+func validSegment(s string) bool {
+	return s != "." && s != ".." && repoSegment.MatchString(s)
 }
 
 // Available reports the verbs that would actually do something to f at time

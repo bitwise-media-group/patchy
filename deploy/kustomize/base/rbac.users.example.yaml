@@ -26,13 +26,17 @@
 # What the verbs buy:
 #
 #   * viewing findings:    native `get` on findings.
-#   * the action buttons:  the CUSTOM verbs approve / retry / expedite /
-#                          suspend / resume on findings.patchy.bitwisemedia.uk.
-#                          Custom verbs are plain strings to RBAC. Nothing
-#                          else consumes them, so each one grants one
-#                          button. approve releases holds and revives
-#                          handed-off findings. retry returns a Failed
-#                          finding to the state it failed from. expedite
+#   * the action buttons:  the CUSTOM verbs approve / retry / recheck /
+#                          expedite / suspend / resume on
+#                          findings.patchy.bitwisemedia.uk. Custom verbs are
+#                          plain strings to RBAC. Nothing else consumes
+#                          them, so each one grants one button. approve
+#                          releases holds and revives handed-off findings.
+#                          retry returns a Failed finding to the state it
+#                          failed from. recheck looks again for the
+#                          repository of a finding handed off without one,
+#                          or names it, which sends the finding on to be
+#                          investigated in that repository. expedite
 #                          skips the waiting stages (accumulation window,
 #                          minimum age, queue position).
 #   * the configuration view: native `get` on integrations shows the
@@ -129,7 +133,7 @@ rules:
       resources: [backfillrequests]
       verbs: [create, get, list]
 ---
-# Viewer + every action: approve, retry, expedite, suspend, resume.
+# Viewer + every action: approve, retry, recheck, expedite, suspend, resume.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -142,7 +146,7 @@ rules:
       verbs: [get, list]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
-      verbs: [update, patch, approve, retry, expedite, suspend, resume]
+      verbs: [update, patch, approve, retry, recheck, expedite, suspend, resume]
     # Optional, as for the viewer: file a backfill request from the CLI.
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [backfillrequests]
@@ -164,7 +168,7 @@ rules:
       verbs: [get, list]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
-      verbs: [update, patch, approve, retry, expedite, suspend, resume]
+      verbs: [update, patch, approve, retry, recheck, expedite, suspend, resume]
     # get/list shows the configuration view (and `patchy get integrations`).
     # update/patch is the native verb the stamp write needs. The admission
     # policy and the access reviews check the custom verbs.

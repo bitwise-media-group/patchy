@@ -37,7 +37,7 @@ crds:
     keep: true
 
 # Field-level authorization for the human actions on Findings
-# (approve/retry/expedite/suspend/resume). RBAC cannot grant access to a
+# (approve/retry/recheck/expedite/suspend/resume). RBAC cannot grant access to a
 # single field, so `update` on findings otherwise grants the whole resource.
 # This policy binds each spec field to its own custom verb. It runs in the API
 # server's admission chain, so it applies to every client: the CLI, kubectl,
@@ -488,13 +488,13 @@ evaluationController:
 
 # ---- status-server ----------------------------------------------------------
 # The human-facing status page (templates/status-server.yaml): the findings
-# board and detail views with the approve/retry/expedite/suspend/resume
+# board and detail views with the approve/retry/recheck/expedite/suspend/resume
 # actions, and the rollup statistics. Both need authentication (auth below)
 # plus per-user RBAC:
 #
 #   - native `get` on findings to view findings
 #   - `get` on findingrollups to view metrics
-#   - the custom verbs approve/retry/expedite/suspend/resume for the action
+#   - the custom verbs approve/retry/recheck/expedite/suspend/resume for the action
 #     buttons (rbac.userRoles renders example roles)
 #   - backfill on integrations to run backfills and decide requests; anyone
 #     who can view findings may request one for an operator to decide

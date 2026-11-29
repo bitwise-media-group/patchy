@@ -204,10 +204,29 @@ type ActionRequest struct {
 	At metav1.Time `json:"at"`
 }
 
+// RecheckRequest asks patchy to look for a handed-off finding's repository
+// again (human-written). Like ActionRequest, freshness against
+// status.completedAt decides whether it is still actionable, and the
+// consuming controller never clears spec.
+type RecheckRequest struct {
+	// By is the requesting login.
+	By string `json:"by"`
+	// At is when the request was received.
+	At metav1.Time `json:"at"`
+	// Repository, when set, is the repository a human identified for the
+	// finding. context-controller writes it onto spec.repository before
+	// re-running the enhancer chain, so it takes precedence over anything an
+	// enhancer resolves. The Forge resolution in the investigation gate is
+	// what checks that patchy can actually reach it.
+	// +optional
+	Repository *FindingRepository `json:"repository,omitempty"`
+}
+
 // FindingSpec is the finding to triage. integration-controller writes it at
 // ingest and during accumulation; humans may set suspend and add related-to
 // edges. The one other writer is context-controller, which sets repository
-// once when a cloud finding arrived without one (see that field).
+// once when a cloud finding arrived without one, from an enhancer or from a
+// human's spec.recheck (see that field).
 type FindingSpec struct {
 	// IntegrationRef names the Integration that ingested this finding.
 	IntegrationRef LocalObjectReference `json:"integrationRef"`
@@ -227,7 +246,8 @@ type FindingSpec struct {
 	// Repository the finding belongs to; nil when none has been identified.
 	// integration-controller sets it at ingest for sources that name a
 	// repository. For a cloud finding it starts nil and context-controller
-	// may set it. It is set once and never overwritten, because three things
+	// may set it, from an enhancer or from spec.recheck.repository. It is set
+	// once and never overwritten, because three things
 	// depend on that: the rollup ledger re-derives its scope key at reversal
 	// time, the investigation gate's Repository artifact has an immutable
 	// spec.url with no update path, and the agent Jobs snapshot the repo in an
@@ -288,6 +308,13 @@ type FindingSpec struct {
 	// all non-expedited work.
 	// +optional
 	Expedite *ActionRequest `json:"expedite,omitempty"`
+	// Recheck asks context-controller to look for the repository of a
+	// finding handed off because none was identified (human-written): it
+	// re-runs the enhancer chain, optionally pinning spec.recheck.repository
+	// first, and returns the finding to Enhanced for the investigation gate.
+	// Actionable while newer than status.completedAt.
+	// +optional
+	Recheck *RecheckRequest `json:"recheck,omitempty"`
 }
 
 // PhaseTime records when the finding entered a phase (append-only).

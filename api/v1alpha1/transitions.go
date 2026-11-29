@@ -38,7 +38,8 @@ const (
 //   - integration-controller: ""→Opened (ingest), InReview→Remediated/Failed
 //     (PR webhooks), Dismissed→HandedOff (issue reopened), and every
 //     non-terminal→HandedOff (human closed the tracking issue).
-//   - context-controller: Opened→Enhanced.
+//   - context-controller: Opened→Enhanced, and HandedOff→Enhanced (human
+//     recheck of a finding handed off with no repository).
 //   - investigation-controller: Enhanced→Investigating (child create is the
 //     lease), Investigating→Enhanced (retry revert), and the verdict routing
 //     Investigating→{Queued, AwaitingApproval, Dismissed, HandedOff, Failed}.
@@ -64,7 +65,7 @@ var transitions = map[Phase][]Phase{
 	PhaseRemediated:       nil,
 	PhaseFailed:           {PhaseEnhanced, PhaseQueued}, // human retry (see RetryTarget)
 	PhaseDismissed:        {PhaseHandedOff},             // human reopened the tracking issue
-	PhaseHandedOff:        {PhaseQueued},                // revival via /approve
+	PhaseHandedOff:        {PhaseQueued, PhaseEnhanced}, // revival via /approve; recheck
 }
 
 // terminal is the set of phases that complete a Finding for TTL purposes
@@ -127,6 +128,45 @@ func RetryTarget(f *Finding) Phase {
 // fresh completedAt that outdates it.
 func RetryRequested(f *Finding) bool {
 	r := f.Spec.Retry
+	if r == nil {
+		return false
+	}
+	done := f.Status.CompletedAt
+	return done == nil || r.At.After(done.Time)
+}
+
+// Recheckable reports whether f was handed off because no repository could
+// be identified, the one hand-off a recheck can do anything about. The gate
+// records that as ForgeResolved=False with reason NoRepository; a finding a
+// human handed off (by closing its tracking issue) or one the pipeline gave
+// up on for another reason is not recheckable.
+func Recheckable(f *Finding) bool {
+	return f.Spec.Repository == nil && HandedOffForNoRepository(f)
+}
+
+// HandedOffForNoRepository reports a HandedOff finding still carrying the
+// gate's NoRepository verdict, whether or not a repository has been written
+// since. A recheck consumes on this rather than on Recheckable, because its
+// own first step may set spec.repository: a recheck interrupted between that
+// write and the phase move must still be able to finish.
+func HandedOffForNoRepository(f *Finding) bool {
+	if f.Status.Phase != PhaseHandedOff {
+		return false
+	}
+	for _, c := range f.Status.Conditions {
+		if c.Type == ConditionForgeResolved {
+			return c.Status == metav1.ConditionFalse && c.Reason == ReasonNoRepository
+		}
+	}
+	return false
+}
+
+// RecheckRequested reports whether spec.recheck is actionable: present and
+// newer than the hand-off's completion. Like a retry, a recheck is consumed
+// by the transition that clears completedAt, and a later hand-off stamps a
+// fresh completedAt that outdates it.
+func RecheckRequested(f *Finding) bool {
+	r := f.Spec.Recheck
 	if r == nil {
 		return false
 	}

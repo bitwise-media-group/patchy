@@ -109,6 +109,7 @@ data:
 #
 #   * approve records spec.approval;
 #   * retry/expedite record spec.retry / spec.expedite;
+#   * recheck records spec.recheck (and any repository it names);
 #   * suspend/resume toggle spec.suspend;
 #   * replay and reset set Integration spec.replay / spec.reset;
 #   * backfill creates a BackfillRequest, and an operator's approve or deny
@@ -296,7 +297,7 @@ rules:
       verbs: [get, list]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
-      verbs: [approve, retry, expedite, suspend, resume]
+      verbs: [approve, retry, recheck, expedite, suspend, resume]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [backfillrequests]
       verbs: [create, get, list]
@@ -320,7 +321,7 @@ rules:
       verbs: [get, list]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
-      verbs: [approve, retry, expedite, suspend, resume]
+      verbs: [approve, retry, recheck, expedite, suspend, resume]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [integrations]
       verbs: [get, list, backfill, replay, reset]

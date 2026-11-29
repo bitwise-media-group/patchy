@@ -3,8 +3,8 @@
 
 // Command status-server serves the patchy status page: a web dashboard over
 // the Finding state machine and the FindingRollup statistics, with SSO
-// sign-in and RBAC-gated actions (approve, retry, expedite, suspend, resume).
-// Findings and metrics both require an authorised identity. With no
+// sign-in and RBAC-gated actions (approve, retry, recheck, expedite, suspend,
+// resume). Findings and metrics both require an authorised identity. With no
 // authentication configured the server serves nothing.
 package main
 

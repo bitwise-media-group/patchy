@@ -35,24 +35,33 @@ export function retryTarget(f: Finding): Phase | null {
   return (prior && RETRY_RECOVERS[prior]) ?? null;
 }
 
-// retryPending reports a recorded retry the controllers have not consumed
-// yet (newer than the failure's completedAt; RFC3339 UTC compares
+// pending reports a recorded request the controllers have not consumed yet
+// (newer than the terminal phase's completedAt; RFC3339 UTC compares
 // lexicographically).
-function retryPending(f: Finding): boolean {
-  if (!f.retry) return false;
-  return !f.completedAt || f.retry.at > f.completedAt;
+function pending(f: Finding, req: { at: string } | undefined): boolean {
+  if (!req) return false;
+  return !f.completedAt || req.at > f.completedAt;
+}
+
+// revivable reports a handed-off finding an approval can actually revive:
+// remediation needs a repository and an investigation to work from
+// (remediation-controller's revivable gate).
+function revivable(f: Finding): boolean {
+  return f.phase === "HandedOff" && !!f.repository && !!f.investigation;
 }
 
 // availableActions returns what the state machine allows right now:
 //   approve:  AwaitingApproval → Queued, or HandedOff → Queued (revival)
 //   retry:    recover a Failed finding to the state it failed from
+//   recheck:  look again for a handed-off finding's missing repository
 //   expedite: skip the waiting stages (accumulation, min age, queue)
 //   suspend:  pause a non-terminal, not-yet-suspended finding
 //   resume:   clear a suspension
 export function availableActions(f: Finding): ActionVerb[] {
   const verbs: ActionVerb[] = [];
-  if (f.phase === "AwaitingApproval" || f.phase === "HandedOff") verbs.push("approve");
-  if (retryTarget(f) !== null && !retryPending(f)) verbs.push("retry");
+  if (f.phase === "AwaitingApproval" || revivable(f)) verbs.push("approve");
+  if (retryTarget(f) !== null && !pending(f, f.retry)) verbs.push("retry");
+  if (f.recheckable && !pending(f, f.recheck)) verbs.push("recheck");
   if (!f.expedite && f.phase && EXPEDITABLE_PHASES.has(f.phase)) verbs.push("expedite");
   if (f.suspend) {
     verbs.push("resume");

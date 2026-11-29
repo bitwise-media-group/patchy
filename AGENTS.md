@@ -77,7 +77,7 @@ Many binaries, one module. "Not monolithic" means separate binaries and deployme
 - `cmd/status-server`: the human-facing status page. It is NOT a controller (no reconcilers, no leases). It serves:
   - the embedded SPA and a JSON view of Findings and FindingRollups, plus an SSE signal to refetch;
   - OIDC sign-in;
-  - the approve, retry, expedite, suspend and resume actions, each gated by an access review;
+  - the approve, retry, recheck, expedite, suspend and resume actions, each gated by an access review;
   - the user-menu demo tools (replay sets Integration `spec.replay`; reset sets Integration `spec.reset`);
   - backfills: it creates `BackfillRequest`s (at once on `backfill`, at once on `backfill-maintained` for a repository
     the linked GitHub identity maintains, or as a request any viewer may file), with one open request per repository,
@@ -89,12 +89,12 @@ Many binaries, one module. "Not monolithic" means separate binaries and deployme
 
   Every data route needs an authorised identity (metrics: `get` on findingrollups; findings: `get` on findings). Only
   auth mode none opens them, and with no auth config the server serves nothing. It writes SPEC only (`spec.approval`,
-  `spec.retry`, `spec.expedite`, `spec.suspend`, and Integration `spec.replay` and `spec.reset`), plus new
-  `BackfillRequest`s and their one-time `spec.decision`. It never writes status or a phase, and never calls GitHub:
-  every GitHub call goes through the integration-controller.
+  `spec.retry`, `spec.recheck`, `spec.expedite`, `spec.suspend`, and Integration `spec.replay` and `spec.reset`), plus
+  new `BackfillRequest`s and their one-time `spec.decision`. It never writes status or a phase, and never calls
+  GitHub: every GitHub call goes through the integration-controller.
 
 - `cmd/patchy`: the workstation CLI, and the only binary that is not deployed. It runs `patchy <verb> <noun>` with the
-  caller's own kubeconfig, not through any controller: get, describe, review, browse and can-i, plus the five action
+  caller's own kubeconfig, not through any controller: get, describe, review, browse and can-i, plus the six action
   verbs. Like status-server, it writes SPEC only, plus the `BackfillRequest`s it files and decides (`patchy backfill`,
   `patchy approve|deny backfillrequest`). For direct API writes, the custom verbs are enforced by the
   ValidatingAdmissionPolicies in `deploy/kustomize/base/admission-policy.yaml` (`patchy-backfill-requests` covers
@@ -214,8 +214,8 @@ completions/        GENERATED shell completions. They are committed so the Homeb
     running status server, and a bare `go build` compiles a stub.
   - `auth` is who you are: OIDC, none, anonymous or unconfigured, plus cookie sessions, with no k8s imports. It also
     derives the GitHub link-cookie key (`LinkKey`: from the OIDC client secret, or `linkKeyFile` in modes anonymous and
-    none). `authz` is what you may do: SubjectAccessReviews for the custom verbs (approve, retry, expedite, suspend,
-    resume, backfill, replay, reset, and the scoped `*-maintained` verbs) and native get, 14 per identity.
+    none). `authz` is what you may do: SubjectAccessReviews for the custom verbs (approve, retry, recheck, expedite,
+    suspend, resume, backfill, replay, reset, and the scoped `*-maintained` verbs) and native get, 15 per identity.
   - `ghlink` is the optional "Connect GitHub" link: the GitHub App user-to-server OAuth flow (PKCE) on
     `/oauth2/github/<integration>/{authorize,callback,disconnect}`, one sealed `HttpOnly` cookie per Integration bound
     to the patchy username, and lazy single-flight token refresh. Every GitHub call goes through `ghuser`. Sign-in
@@ -400,8 +400,11 @@ Every phase edge has exactly one writer component. The flow is
 `Opened → Enhanced → Investigating → Queued → Remediating → InReview → Remediated`:
 
 - `AwaitingApproval` comes before `Queued` when a finding is held.
-- `Dismissed`, `HandedOff` and `Failed` are terminal. `HandedOff` can be revived by an approval. `Failed` can be
-  revived by a human retry, which returns it to the state before the failure.
+- `Dismissed`, `HandedOff` and `Failed` are terminal. `HandedOff` can be revived by an approval (when it has a
+  repository and an investigation to remediate from). A finding handed off because no repository was identified takes
+  a human recheck instead: context-controller re-runs the enhancers, optionally pinning a repository the human named,
+  and returns it to `Enhanced`. `Failed` can be revived by a human retry, which returns it to the state before the
+  failure.
 - `spec.expedite` skips accumulation and the minimum age, and moves the finding to the front of both schedulers'
   queues.
 

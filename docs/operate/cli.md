@@ -204,8 +204,14 @@ patchy approve  finding my-finding [--note "shipping despite the break"]
 patchy suspend  finding my-finding
 patchy resume   finding my-finding
 patchy retry    finding my-finding
+patchy recheck  finding my-finding [--repository acme/infra]
 patchy expedite finding my-finding
 ```
+
+`recheck` is for a finding handed off because no repository could be identified. It runs the context enhancers again,
+or, with `--repository` (`owner/name`, or the repository's https URL), uses the repository you name, and sends the
+finding on to be investigated. `--repository` applies to one finding at a time. See
+[Recheck](../concepts/lifecycle.md#recheck).
 
 Every action writes to the finding's **spec only**. A controller sees the change and moves the phase. The CLI never
 writes status and never moves a finding to a new phase itself. That keeps a single writer for each phase change.
@@ -345,7 +351,8 @@ config enables (`osv-scanner`, `grype`, `kubescape`). `build` also needs `docker
 ## Permissions
 
 Each action is a **custom RBAC verb**, granted separately, so holding `approve` does not grant `suspend`. The
-per-finding verbs (`approve`, `retry`, `expedite`, `suspend`, `resume`) are on `findings.patchy.bitwisemedia.uk`. The
+per-finding verbs (`approve`, `retry`, `recheck`, `expedite`, `suspend`, `resume`) are on
+`findings.patchy.bitwisemedia.uk`. The
 integration-scoped ones (`backfill`, `replay`, `reset`) are on `integrations.patchy.bitwisemedia.uk`. Deciding a
 backfill request uses `backfill` too. To see yours:
 

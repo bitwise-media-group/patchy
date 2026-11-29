@@ -291,6 +291,30 @@ func TestPolicyEnforcesVerbPerField(t *testing.T) {
 			wantAllow: false,
 		},
 		{
+			name:    "recheck verb may set spec.recheck with a repository",
+			granted: action.VerbRecheck,
+			mutate: func(f *v1alpha1.Finding) {
+				f.Spec.Recheck = recheck(shopRepo())
+			},
+			wantAllow: true,
+		},
+		{
+			// The repository a recheck names reaches spec.repository only
+			// through context-controller; the verb grants no direct write.
+			name:      "recheck verb may not set spec.repository",
+			granted:   action.VerbRecheck,
+			mutate:    func(f *v1alpha1.Finding) { f.Spec.Repository = shopRepo() },
+			wantAllow: false,
+		},
+		{
+			name:    "retry verb may not recheck",
+			granted: action.VerbRetry,
+			mutate: func(f *v1alpha1.Finding) {
+				f.Spec.Recheck = recheck(nil)
+			},
+			wantAllow: false,
+		},
+		{
 			// Every verb in the world does not add up to permission to rewrite
 			// the finding the scanner reported.
 			name:      "no verb permits rewriting the severity",
@@ -444,6 +468,20 @@ func approval() *v1alpha1.Approval {
 // request builds a retry/expedite request.
 func request() *v1alpha1.ActionRequest {
 	return &v1alpha1.ActionRequest{By: "someone@acme.test", At: metav1.NewTime(time.Now().UTC().Truncate(time.Second))}
+}
+
+// recheck builds a recheck request, naming repo when it is non-nil.
+func recheck(repo *v1alpha1.FindingRepository) *v1alpha1.RecheckRequest {
+	return &v1alpha1.RecheckRequest{
+		By: "someone@acme.test", At: metav1.NewTime(time.Now().UTC().Truncate(time.Second)), Repository: repo,
+	}
+}
+
+// shopRepo is a repository a user might name for a recheck.
+func shopRepo() *v1alpha1.FindingRepository {
+	return &v1alpha1.FindingRepository{
+		Type: v1alpha1.RepositoryTypeGitHub, URL: "https://github.com/acme/shop", Name: "acme/shop",
+	}
 }
 
 // findingName gives each case its own object so one denial cannot mask another.

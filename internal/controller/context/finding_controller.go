@@ -36,10 +36,12 @@ const maxEnrichmentMarkdown = 16384
 // sustained one is not a hot loop; the accumulation window bounds the total.
 const defaultRetryAfter = time.Minute
 
-// FindingReconciler runs the enhancer chain over newly opened Findings. It
-// writes Finding status (enrichments, owners, the ContextEnhanced condition,
-// and the Opened→Enhanced edge) and exactly one spec field: spec.repository,
-// set once for a cloud finding that arrived without one. It holds no
+// FindingReconciler runs the enhancer chain over newly opened Findings, and
+// again over a finding a human sent back with spec.recheck. It writes Finding
+// status (enrichments, owners, the ContextEnhanced and Rechecked conditions,
+// and the Opened→Enhanced and HandedOff→Enhanced edges) and exactly one spec
+// field: spec.repository, set once for a finding that has none, from an
+// enhancer or from the repository a recheck names. It holds no
 // tracking-system credential (integration-controller projects comments),
 // though an enhancer may hold a read-only credential for whatever it looks
 // findings up in.
@@ -67,7 +69,13 @@ func (r *FindingReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	if err := r.Get(ctx, req.NamespacedName, &fnd); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	if !fnd.DeletionTimestamp.IsZero() || fnd.Spec.Suspend || fnd.Status.Phase != v1alpha1.PhaseOpened {
+	if !fnd.DeletionTimestamp.IsZero() || fnd.Spec.Suspend {
+		return ctrl.Result{}, nil
+	}
+	if recheckDue(&fnd) {
+		return r.recheck(ctx, &fnd)
+	}
+	if fnd.Status.Phase != v1alpha1.PhaseOpened {
 		return ctrl.Result{}, nil
 	}
 
@@ -86,7 +94,7 @@ func (r *FindingReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		// SET-ONCE. The rollup ledger, the clone artifact, and the agent Jobs
 		// each snapshot the repository independently; revising it later
 		// desynchronizes them silently. See FindingSpec.Repository.
-		if err := r.setRepository(ctx, &fnd, repo); err != nil {
+		if err := r.setRepository(ctx, &fnd, repo, "resolved for cloud finding"); err != nil {
 			return requeueOnConflict(err)
 		}
 	}
@@ -104,6 +112,75 @@ func (r *FindingReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		slog.String("finding", fnd.Name),
 		slog.Int("enrichments", len(result.enrichments)),
 		slog.Int("owners", len(result.owners)))
+	return ctrl.Result{}, nil
+}
+
+// recheckDue reports a recheck to consume: a fresh spec.recheck on a finding
+// handed off because no repository was identified. It deliberately does not
+// require spec.repository to be unset (see v1alpha1.HandedOffForNoRepository).
+func recheckDue(fnd *v1alpha1.Finding) bool {
+	return v1alpha1.HandedOffForNoRepository(fnd) && v1alpha1.RecheckRequested(fnd)
+}
+
+// recheck consumes spec.recheck: it pins the repository the human named (if
+// any), runs the enhancer chain again, and returns the finding to Enhanced
+// (edge HandedOff→Enhanced). The investigation gate then decides as it
+// always does: a repository goes on to Forge resolution and a fresh
+// investigation, and no repository hands the finding off again, where a
+// later recheck may try once more.
+//
+// Consumption is implicit, as for a retry: the transition clears
+// status.completedAt, and a later hand-off stamps a newer one.
+func (r *FindingReconciler) recheck(ctx context.Context, fnd *v1alpha1.Finding) (ctrl.Result, error) {
+	req := fnd.Spec.Recheck
+	// SET-ONCE: the human's repository is written only while none is set. It
+	// goes first so the chain sees it (enhancers key on the repository) and
+	// nothing an enhancer resolves can displace it. On a pass resuming an
+	// interrupted recheck, it is already there.
+	if req.Repository != nil && fnd.Spec.Repository == nil {
+		if err := r.setRepository(ctx, fnd, req.Repository.DeepCopy(), "named by a recheck"); err != nil {
+			return requeueOnConflict(err)
+		}
+	}
+
+	result := r.runChain(ctx, fnd)
+	if repo := toFindingRepository(result.repository); repo != nil && fnd.Spec.Repository == nil {
+		if err := r.setRepository(ctx, fnd, repo, "resolved by a recheck"); err != nil {
+			return requeueOnConflict(err)
+		}
+	}
+
+	fnd.Status.Enrichments = result.enrichments
+	fnd.Status.Owners = result.owners
+	cond := contextCondition(fnd)
+	if result.failed && fnd.Spec.Repository == nil {
+		// Unlike first enhancement there is no window to hold within: the
+		// human asked for an answer now. Say the answer is incomplete, so
+		// a second recheck is the obvious next step rather than a mystery.
+		cond.Message += "; an enhancer failed, so a later recheck may still find one"
+	}
+	meta.SetStatusCondition(&fnd.Status.Conditions, cond)
+	msg := req.By
+	if req.Repository != nil {
+		msg += " named " + req.Repository.Name
+	}
+	meta.SetStatusCondition(&fnd.Status.Conditions, metav1.Condition{
+		Type:               v1alpha1.ConditionRechecked,
+		Status:             metav1.ConditionTrue,
+		Reason:             "RecheckRequested",
+		Message:            msg,
+		ObservedGeneration: fnd.Generation,
+	})
+	if err := v1alpha1.SetPhase(fnd, v1alpha1.PhaseEnhanced, r.now()); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.Status().Update(ctx, fnd); err != nil {
+		return requeueOnConflict(err)
+	}
+	r.log().LogAttrs(ctx, slog.LevelInfo, "finding rechecked",
+		slog.String("finding", fnd.Name),
+		slog.String("by", req.By),
+		slog.Bool("repository", fnd.Spec.Repository != nil))
 	return ctrl.Result{}, nil
 }
 
@@ -237,7 +314,7 @@ func (r *FindingReconciler) holdForRepository(
 }
 
 // hold keeps the finding at Opened and asks to be called back. The phase is
-// untouched, so the openedOnly predicate still matches and the requeue is all
+// untouched, so the awaitingEnhancement predicate still matches and the requeue is all
 // that is needed.
 func (r *FindingReconciler) hold(ctx context.Context, fnd *v1alpha1.Finding) (ctrl.Result, error) {
 	meta.SetStatusCondition(&fnd.Status.Conditions, metav1.Condition{
@@ -264,16 +341,17 @@ func (r *FindingReconciler) hold(ctx context.Context, fnd *v1alpha1.Finding) (ct
 // This is the one place outside integration-controller that writes Finding
 // spec. The exemption is recorded in the admission policy's principal list.
 func (r *FindingReconciler) setRepository(
-	ctx context.Context, fnd *v1alpha1.Finding, repo *v1alpha1.FindingRepository,
+	ctx context.Context, fnd *v1alpha1.Finding, repo *v1alpha1.FindingRepository, how string,
 ) error {
 	fnd.Spec.Repository = repo
 	if err := r.Update(ctx, fnd); err != nil {
 		return err
 	}
-	r.log().LogAttrs(ctx, slog.LevelInfo, "repository resolved for cloud finding",
-		slog.String("finding", fnd.Name),
-		slog.String("resource", fnd.Spec.CloudResource.Name),
-		slog.String("repository", repo.Name))
+	attrs := []slog.Attr{slog.String("finding", fnd.Name), slog.String("repository", repo.Name)}
+	if cr := fnd.Spec.CloudResource; cr != nil {
+		attrs = append(attrs, slog.String("resource", cr.Name))
+	}
+	r.log().LogAttrs(ctx, slog.LevelInfo, "repository "+how, attrs...)
 	return nil
 }
 
@@ -349,11 +427,12 @@ func enhanceInput(fnd *v1alpha1.Finding) enhance.Issue {
 	return issue
 }
 
-// openedOnly filters watch events down to Findings awaiting enhancement.
-func openedOnly() predicate.Predicate {
+// awaitingEnhancement filters watch events down to Findings with chain work
+// to do: newly opened, or handed off with a recheck pending.
+func awaitingEnhancement() predicate.Predicate {
 	awaiting := func(obj client.Object) bool {
 		f, ok := obj.(*v1alpha1.Finding)
-		return ok && f.Status.Phase == v1alpha1.PhaseOpened
+		return ok && (f.Status.Phase == v1alpha1.PhaseOpened || recheckDue(f))
 	}
 	return predicate.Funcs{
 		CreateFunc:  func(e event.CreateEvent) bool { return awaiting(e.Object) },
@@ -366,7 +445,7 @@ func openedOnly() predicate.Predicate {
 // SetupWithManager wires the reconciler.
 func (r *FindingReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&v1alpha1.Finding{}, builder.WithPredicates(openedOnly())).
+		For(&v1alpha1.Finding{}, builder.WithPredicates(awaitingEnhancement())).
 		WithOptions(controller.Options{MaxConcurrentReconciles: max(1, r.Concurrency)}).
 		Named("finding-enhance").
 		Complete(r)

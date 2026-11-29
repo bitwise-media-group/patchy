@@ -12,6 +12,7 @@ import {
   postBackfill,
   subscribe,
   subscribeConfig,
+  type ActionOptions,
 } from "./api";
 import { consumeLogoutMarker, readAuthError, readGitHubError, readProvider, signInURL, signOut } from "./auth";
 import type { ActionVerb, AdminVerb, ConfigDataset, DatasetHeader, Finding, FindingsPage, Phase } from "./types";
@@ -228,10 +229,10 @@ export function App() {
   );
 
   const onAction = useCallback(
-    async (name: string, verb: ActionVerb) => {
+    async (name: string, verb: ActionVerb, opts?: ActionOptions) => {
       setBusy(verb);
       try {
-        await postAction(name, verb, persona);
+        await postAction(name, verb, persona, opts);
         pushToast(`${verb} applied to ${name}.`, "green");
         load();
         if (detailRoute.current) await loadDetail(detailRoute.current, persona);
@@ -395,7 +396,7 @@ export function App() {
           tab={route.tab}
           demo={mode === "demo"}
           busy={busy}
-          onAction={(verb) => void onAction(finding.name, verb)}
+          onAction={(verb, opts) => void onAction(finding.name, verb, opts)}
           onSimulate403={simulate403}
         />
       );

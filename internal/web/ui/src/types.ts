@@ -44,7 +44,7 @@ export type Recommendation = "remediate" | "ignore" | "manual";
 // ActionVerb is a user action on a finding. The server resolves which verbs
 // the requesting user may invoke (per-finding, from their authorization) and
 // injects them as Finding.userActions; the UI never decides authorization.
-export type ActionVerb = "approve" | "retry" | "expedite" | "suspend" | "resume";
+export type ActionVerb = "approve" | "retry" | "recheck" | "expedite" | "suspend" | "resume";
 
 // AdminVerb is a namespace-wide action in the user menu (demo tooling):
 // replay redelivers the webhook delivery log, reset deletes all pipeline
@@ -117,6 +117,14 @@ export interface Approval {
 export interface ActionRequest {
   by: string;
   at: string;
+}
+
+// RecheckRequest is a recorded recheck: look again for a handed-off
+// finding's repository, optionally naming it ("owner/name").
+export interface RecheckRequest {
+  by: string;
+  at: string;
+  repository?: string;
 }
 
 export interface PhaseTime {
@@ -340,6 +348,11 @@ export interface Finding extends FindingSummary {
   approval?: Approval;
   retry?: ActionRequest;
   expedite?: ActionRequest;
+  recheck?: RecheckRequest;
+  // Handed off because no repository was identified: the one hand-off a
+  // recheck applies to. The server decides (the reason is a status
+  // condition the wire does not carry).
+  recheckable?: boolean;
   phaseTimes?: PhaseTime[];
   tracking?: TrackingStatus;
   enrichments?: Enrichment[];

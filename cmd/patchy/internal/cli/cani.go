@@ -23,11 +23,11 @@ func newCanICmd(opts *Options) *cobra.Command {
 		Short: "Show which actions your RBAC allows",
 		Long: "Show what you may do in this namespace.\n\n" +
 			"Each action is a custom RBAC verb, granted on its own. Holding 'approve' says\n" +
-			"nothing about 'suspend'. The per-finding verbs (approve, retry, expedite,\n" +
-			"suspend, resume) apply to findings. The integration-scoped verbs (backfill,\n" +
-			"replay, reset) apply to integrations. With no argument this prints every verb\n" +
-			"and your answer for each, which is the fastest way to see why something was\n" +
-			"refused.",
+			"nothing about 'suspend'. The per-finding verbs (approve, retry, recheck,\n" +
+			"expedite, suspend, resume) apply to findings. The integration-scoped verbs\n" +
+			"(backfill, replay, reset) apply to integrations. With no argument this prints\n" +
+			"every verb and your answer for each, which is the fastest way to see why\n" +
+			"something was refused.",
 		Example: "  patchy can-i\n  patchy can-i approve\n  patchy can-i backfill\n  patchy can-i approve -n patchy",
 		Args:    cobra.MaximumNArgs(1),
 		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {

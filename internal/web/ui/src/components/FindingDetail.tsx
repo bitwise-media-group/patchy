@@ -1,3 +1,4 @@
+import type { ActionOptions } from "../api";
 import type { ActionVerb, Finding } from "../types";
 import type { TabId } from "../router";
 import { hrefForList } from "../router";
@@ -38,7 +39,7 @@ export function FindingDetail({
   tab: TabId;
   demo: boolean;
   busy: ActionVerb | null;
-  onAction: (verb: ActionVerb) => void;
+  onAction: (verb: ActionVerb, opts?: ActionOptions) => void;
   onSimulate403: () => void;
 }) {
   return (

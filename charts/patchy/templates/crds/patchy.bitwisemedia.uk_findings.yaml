@@ -81,7 +81,8 @@ spec:
               FindingSpec is the finding to triage. integration-controller writes it at
               ingest and during accumulation; humans may set suspend and add related-to
               edges. The one other writer is context-controller, which sets repository
-              once when a cloud finding arrived without one (see that field).
+              once when a cloud finding arrived without one, from an enhancer or from a
+              human's spec.recheck (see that field).
             properties:
               advisories:
                 description: |-
@@ -269,6 +270,52 @@ spec:
                   len(alerts) + overflowAlerts).
                 format: int32
                 type: integer
+              recheck:
+                description: |-
+                  Recheck asks context-controller to look for the repository of a
+                  finding handed off because none was identified (human-written): it
+                  re-runs the enhancer chain, optionally pinning spec.recheck.repository
+                  first, and returns the finding to Enhanced for the investigation gate.
+                  Actionable while newer than status.completedAt.
+                properties:
+                  at:
+                    description: At is when the request was received.
+                    format: date-time
+                    type: string
+                  by:
+                    description: By is the requesting login.
+                    type: string
+                  repository:
+                    description: |-
+                      Repository, when set, is the repository a human identified for the
+                      finding. context-controller writes it onto spec.repository before
+                      re-running the enhancer chain, so it takes precedence over anything an
+                      enhancer resolves. The Forge resolution in the investigation gate is
+                      what checks that patchy can actually reach it.
+                    properties:
+                      defaultBranch:
+                        description: DefaultBranch of the repository at ingest time.
+                        type: string
+                      name:
+                        description: Name is the human form ("owner/repo"), for display.
+                        type: string
+                      type:
+                        description: Type of forge the repository lives on.
+                        enum:
+                        - github
+                        type: string
+                      url:
+                        description: URL is the normalized https URL of the repository.
+                        minLength: 1
+                        type: string
+                    required:
+                    - type
+                    - url
+                    type: object
+                required:
+                - at
+                - by
+                type: object
               related:
                 description: Related is the finding's relationship edges.
                 items:
@@ -303,7 +350,8 @@ spec:
                   Repository the finding belongs to; nil when none has been identified.
                   integration-controller sets it at ingest for sources that name a
                   repository. For a cloud finding it starts nil and context-controller
-                  may set it. It is set once and never overwritten, because three things
+                  may set it, from an enhancer or from spec.recheck.repository. It is set
+                  once and never overwritten, because three things
                   depend on that: the rollup ledger re-derives its scope key at reversal
                   time, the investigation gate's Repository artifact has an immutable
                   spec.url with no update path, and the agent Jobs snapshot the repo in an

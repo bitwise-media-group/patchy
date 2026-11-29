@@ -242,9 +242,17 @@ The action bar renders only the verbs the signed-in user is granted _and_ the fi
 | ------------ | --------------------------------- | -------------------------------------------------------------- |
 | **Approve**  | `AwaitingApproval` or `HandedOff` | `spec.approval`, the same record the `/approve` comment writes |
 | **Retry**    | `Failed`                          | `spec.retry`, a recovery request                               |
+| **Recheck**  | `HandedOff` with no repository    | `spec.recheck`, with the repository typed beside it, if any    |
 | **Expedite** | any phase up to `Queued`          | `spec.expedite`, a standing urgency mark                       |
 | **Suspend**  | any non-terminal phase            | `spec.suspend: true`                                           |
 | **Resume**   | a suspended finding               | `spec.suspend: false`                                          |
+
+**Approve** on a `HandedOff` finding shows as **Approve & revive**, and only when the finding has a repository and an
+investigation to remediate from. A finding handed off because no repository could be identified (typically a cloud
+finding whose resource carries no ownership labels) shows **Recheck** instead, with an optional field for the
+repository. Left empty, the context enhancers run again, which finds a repository if the resource has been labelled
+since. Filled in (`owner/name`, or the repository's https URL), that repository is used, and the finding goes on to be
+investigated in it. See [Recheck](../concepts/lifecycle.md#recheck).
 
 One action works on Integrations instead of findings. It is the backfill, from the configuration view or for one
 repository from the [repositories view](#my-repositories):
@@ -285,7 +293,7 @@ Access has two tiers:
 2. **Every view requires sign-in + RBAC.** Metrics need `get` on `findingrollups`, because repository names and
    per-repository spend should not be visible to anyone who can reach the page. A signed-in user sees findings only if
    RBAC grants `get` on `findings`, and each action button only with the matching custom verb (`approve` / `retry` /
-   `expedite` / `suspend` / `resume` on `findings.patchy.bitwisemedia.uk`). The repositories view uses the same
+   `recheck` / `expedite` / `suspend` / `resume` on `findings.patchy.bitwisemedia.uk`). The repositories view uses the same
    `get findings` gate, and anyone who passes it may request a backfill there. The configuration view has its own gate:
    native `get` on `integrations`. Running a backfill at once, and deciding other people's requests, has its own verb
    (`backfill` on `integrations.patchy.bitwisemedia.uk`, beside `replay` and `reset`). Three scoped verbs,

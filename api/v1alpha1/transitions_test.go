@@ -50,6 +50,8 @@ func TestCanTransition(t *testing.T) {
 		{"dismissed cannot re-queue directly", PhaseDismissed, PhaseQueued, false},
 		{"handed off revives to the queue", PhaseHandedOff, PhaseQueued, true},
 		{"handed off cannot re-investigate", PhaseHandedOff, PhaseInvestigating, false},
+		{"handed off rechecks to enhanced", PhaseHandedOff, PhaseEnhanced, true},
+		{"handed off cannot reopen", PhaseHandedOff, PhaseOpened, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -226,6 +228,74 @@ func TestRetryRequested(t *testing.T) {
 			f.Status.CompletedAt = c.completed
 			if got := RetryRequested(f); got != c.want {
 				t.Errorf("RetryRequested() = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestRecheckable(t *testing.T) {
+	noRepo := metav1.Condition{Type: ConditionForgeResolved, Status: metav1.ConditionFalse, Reason: ReasonNoRepository}
+	repo := &FindingRepository{Type: RepositoryTypeGitHub, URL: "https://github.com/acme/shop", Name: "acme/shop"}
+	cases := []struct {
+		name          string
+		phase         Phase
+		cond          *metav1.Condition
+		repo          *FindingRepository
+		wantNoRepo    bool
+		wantCheckable bool
+	}{
+		{"handed off for no repository", PhaseHandedOff, &noRepo, nil, true, true},
+		{"a recheck already wrote one", PhaseHandedOff, &noRepo, repo, true, false},
+		{"handed off by a human", PhaseHandedOff, nil, nil, false, false},
+		{"another park reason", PhaseHandedOff, &metav1.Condition{
+			Type: ConditionForgeResolved, Status: metav1.ConditionFalse, Reason: "ArtifactStalled",
+		}, nil, false, false},
+		{"resolved forge", PhaseHandedOff, &metav1.Condition{
+			Type: ConditionForgeResolved, Status: metav1.ConditionTrue, Reason: "Resolved",
+		}, nil, false, false},
+		{"not handed off", PhaseEnhanced, &noRepo, nil, false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := &Finding{}
+			f.Status.Phase = c.phase
+			f.Spec.Repository = c.repo
+			if c.cond != nil {
+				f.Status.Conditions = []metav1.Condition{*c.cond}
+			}
+			if got := HandedOffForNoRepository(f); got != c.wantNoRepo {
+				t.Errorf("HandedOffForNoRepository() = %v, want %v", got, c.wantNoRepo)
+			}
+			if got := Recheckable(f); got != c.wantCheckable {
+				t.Errorf("Recheckable() = %v, want %v", got, c.wantCheckable)
+			}
+		})
+	}
+}
+
+func TestRecheckRequested(t *testing.T) {
+	base := time.Date(2026, 7, 21, 12, 0, 0, 0, time.UTC)
+	completed := metav1.NewTime(base)
+	cases := []struct {
+		name      string
+		recheck   *RecheckRequest
+		completed *metav1.Time
+		want      bool
+	}{
+		{"no recheck", nil, &completed, false},
+		{"fresh recheck", &RecheckRequest{By: "u", At: metav1.NewTime(base.Add(time.Minute))}, &completed, true},
+		{
+			"stale recheck after a newer hand-off",
+			&RecheckRequest{By: "u", At: metav1.NewTime(base.Add(-time.Minute))}, &completed, false,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := &Finding{}
+			f.Spec.Recheck = c.recheck
+			f.Status.CompletedAt = c.completed
+			if got := RecheckRequested(f); got != c.want {
+				t.Errorf("RecheckRequested() = %v, want %v", got, c.want)
 			}
 		})
 	}

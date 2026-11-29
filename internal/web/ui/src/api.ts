@@ -128,7 +128,7 @@ function demoDataset(): OfflineDataset {
 
 // demoPostAction applies the verb's legal transition to the mock dataset,
 // mirroring what the controllers would do.
-function demoPostAction(name: string, verb: ActionVerb, persona: Persona): void {
+function demoPostAction(name: string, verb: ActionVerb, persona: Persona, opts: ActionOptions): void {
   const data = demoDataset();
   const f = data.findings.find((x) => x.name === name);
   if (!f) throw new Error(`finding ${name} not found`);
@@ -153,6 +153,28 @@ function demoPostAction(name: string, verb: ActionVerb, persona: Persona): void 
     f.phaseTimes = [...(f.phaseTimes ?? []), { phase: target, at: now }];
     f.retry = { by: persona.label, at: now };
     f.completedAt = undefined;
+  } else if (verb === "recheck") {
+    // A named repository is pinned and the finding goes on to be
+    // investigated; without one the demo enhancers find nothing, so the
+    // gate hands the finding off again.
+    f.recheck = { by: persona.label, at: now, repository: opts.repository };
+    const [owner, repo] = (opts.repository ?? "").replace(/^https:\/\/[^/]+\//, "").split("/");
+    if (owner && repo) {
+      const name = `${owner}/${repo.replace(/\.git$/, "")}`;
+      f.repository = { type: "github", url: `https://github.com/${name}`, name };
+      f.recheckable = false;
+      f.phase = "Enhanced";
+      f.phaseTimes = [...(f.phaseTimes ?? []), { phase: "Enhanced", at: now }];
+      f.completedAt = undefined;
+    } else {
+      const later = new Date(Date.parse(now) + 1000).toISOString();
+      f.phaseTimes = [
+        ...(f.phaseTimes ?? []),
+        { phase: "Enhanced", at: now },
+        { phase: "HandedOff", at: later },
+      ];
+      f.completedAt = later;
+    }
   } else if (verb === "expedite") {
     f.expedite = { by: persona.label, at: now };
   } else {
@@ -257,21 +279,32 @@ export async function queryRepositories(q: RepositoryQuery, signal?: AbortSignal
   return request<RepositoryPage>(`/api/rollups/repositories?${params}`, { signal });
 }
 
+// ActionOptions carries the inputs a verb takes beyond the finding itself.
+// Only recheck takes one: the repository the user identified.
+export interface ActionOptions {
+  repository?: string;
+}
+
 export async function postAction(
   name: string,
   verb: ActionVerb,
   persona: Persona = DEFAULT_PERSONA,
+  opts: ActionOptions = {},
 ): Promise<void> {
   const mode = dataMode();
   if (mode === "snapshot") throw new ForbiddenError("Snapshot is read-only.");
   if (mode === "demo") {
     // Simulate a round-trip so busy states are visible.
     await new Promise((resolve) => setTimeout(resolve, 350));
-    demoPostAction(name, verb, persona);
+    demoPostAction(name, verb, persona, opts);
     return;
   }
+  const repository = opts.repository?.trim();
   await request<unknown>(`/api/findings/${encodeURIComponent(name)}/actions/${verb}`, {
     method: "POST",
+    ...(verb === "recheck" && repository
+      ? { headers: { "content-type": "application/json" }, body: JSON.stringify({ repository }) }
+      : {}),
   });
 }
 

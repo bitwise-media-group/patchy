@@ -32,7 +32,7 @@ export const PERSONAS: Persona[] = [
   {
     id: "operator",
     label: "operator",
-    grants: ["approve", "retry", "expedite", "suspend", "resume"],
+    grants: ["approve", "retry", "recheck", "expedite", "suspend", "resume"],
     configView: true,
     integrationActions: ["backfill", "replay", "reset"],
     maintainedActions: [],

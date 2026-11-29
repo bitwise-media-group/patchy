@@ -75,7 +75,7 @@ func TestReviewerGrants(t *testing.T) {
 			wantView:        true,
 			wantMetrics:     true,
 			wantConfig:      true,
-			wantVerbs:       []string{VerbApprove, VerbRetry, VerbExpedite, VerbSuspend, VerbResume},
+			wantVerbs:       []string{VerbApprove, VerbRetry, VerbRecheck, VerbExpedite, VerbSuspend, VerbResume},
 			wantIntegration: []string{VerbBackfill, VerbReplay, VerbReset},
 			wantAdmin:       []string{VerbReplay, VerbReset},
 			wantMaintained:  []string{"backfill-maintained", "approve-maintained", "expedite-maintained"},
@@ -176,24 +176,24 @@ func TestReviewerCache(t *testing.T) {
 	if _, err := r.Grants(t.Context(), id); err != nil {
 		t.Fatalf("Grants: %v", err)
 	}
-	if calls != 14 {
-		t.Fatalf("first resolve made %d reviews, want 14", calls)
+	if calls != 15 {
+		t.Fatalf("first resolve made %d reviews, want 15", calls)
 	}
 
 	// Same identity with reordered groups hits the cache.
 	if _, err := r.Grants(t.Context(), auth.Identity{Username: "u", Groups: []string{"a", "b"}}); err != nil {
 		t.Fatalf("Grants: %v", err)
 	}
-	if calls != 14 {
-		t.Errorf("cached resolve made %d extra reviews", calls-14)
+	if calls != 15 {
+		t.Errorf("cached resolve made %d extra reviews", calls-15)
 	}
 
 	// A different identity misses.
 	if _, err := r.Grants(t.Context(), auth.Identity{Username: "v"}); err != nil {
 		t.Fatalf("Grants: %v", err)
 	}
-	if calls != 28 {
-		t.Errorf("distinct identity made %d reviews total, want 28", calls)
+	if calls != 30 {
+		t.Errorf("distinct identity made %d reviews total, want 30", calls)
 	}
 
 	// Expiry re-resolves.
@@ -201,8 +201,8 @@ func TestReviewerCache(t *testing.T) {
 	if _, err := r.Grants(t.Context(), id); err != nil {
 		t.Fatalf("Grants: %v", err)
 	}
-	if calls != 42 {
-		t.Errorf("expired resolve made %d reviews total, want 42", calls)
+	if calls != 45 {
+		t.Errorf("expired resolve made %d reviews total, want 45", calls)
 	}
 }
 

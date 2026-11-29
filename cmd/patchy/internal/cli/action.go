@@ -28,6 +28,7 @@ const cliNote = "Approved from the patchy CLI."
 var verbHelp = map[string]string{
 	action.VerbApprove:  "Approve a finding, releasing a hold or reviving a handed-off finding",
 	action.VerbRetry:    "Retry a failed finding from the state it failed in",
+	action.VerbRecheck:  "Look again for the repository of a finding handed off without one",
 	action.VerbExpedite: "Expedite a finding past the accumulation window and the queue",
 	action.VerbSuspend:  "Suspend a finding, pausing its progress through the pipeline",
 	action.VerbResume:   "Resume a suspended finding",
@@ -42,6 +43,10 @@ type actionFlags struct {
 	// noteSet records an explicit --note. Approving a backfill request uses it
 	// as the decision's reason, which has no default.
 	noteSet bool
+	// repository is the repository a recheck names (recheck only).
+	repository string
+	// repo is repository, parsed.
+	repo *v1alpha1.FindingRepository
 }
 
 // newActionCmds builds one command per action verb. They differ only in the
@@ -92,9 +97,28 @@ func newActionCmd(opts *Options, verb string) *cobra.Command {
 			"  patchy approve bfr backfill-x7k2p --note \"scoped to acme/shop, go ahead\""
 	}
 
+	if verb == action.VerbRecheck {
+		cmd.Long += "\n\n" +
+			"recheck applies to a finding handed off because no repository could be\n" +
+			"identified, typically a cloud finding whose resource carries no ownership\n" +
+			"labels. It runs the context enhancers again and, if a repository turns up,\n" +
+			"sends the finding on to be investigated. If none does, the finding is handed\n" +
+			"off again.\n\n" +
+			"--repository names the repository yourself, as owner/name (on github.com) or\n" +
+			"the repository's https URL. It is used instead of anything an enhancer finds,\n" +
+			"and a Forge must cover it before the finding can be investigated."
+		cmd.Example = "  patchy recheck finding my-finding\n" +
+			"  patchy recheck finding my-finding --repository acme/infra\n" +
+			"  patchy recheck finding my-finding --repository https://ghe.example.com/acme/infra"
+	}
+
 	fl := cmd.Flags()
 	if verb == action.VerbApprove {
 		fl.StringVar(&f.note, "note", cliNote, "note to record with the approval")
+	}
+	if verb == action.VerbRecheck {
+		fl.StringVar(&f.repository, "repository", "",
+			"the finding's repository, as owner/name or an https URL (one finding only)")
 	}
 	fl.StringVarP(&f.selector, "selector", "l", "", "act on every finding matching this label selector")
 	fl.BoolVar(&f.dryRun, "dry-run", false, "report what would change without writing")
@@ -119,6 +143,9 @@ func runAction(ctx context.Context, opts *Options, f *actionFlags, verb, noun st
 	if len(names) == 0 && f.selector == "" {
 		return errUsage(fmt.Errorf("name at least one finding, or select them with -l"))
 	}
+	if err := f.parseRepository(names); err != nil {
+		return err
+	}
 
 	env, err := opts.Connect()
 	if err != nil {
@@ -140,7 +167,7 @@ func runAction(ctx context.Context, opts *Options, f *actionFlags, verb, noun st
 			errDenied, verb, env.Namespace)
 	}
 
-	// spec.approval.by and spec.retry.by are the audit trail, so they have to
+	// spec.approval.by, spec.retry.by and spec.recheck.by are the audit trail, so they have to
 	// name the real identity rather than whatever the caller typed.
 	user := opts.identity(ctx, env)
 	opts.debugf("acting as %s", user)
@@ -160,6 +187,25 @@ func runAction(ctx context.Context, opts *Options, f *actionFlags, verb, noun st
 	}
 
 	return applyToAll(ctx, opts, env, f, verb, user, targets)
+}
+
+// parseRepository validates --repository into f.repo. One repository is
+// almost never right for several findings, and a selector that matched more
+// than expected would point every one of them at it, so it takes exactly one
+// named finding.
+func (f *actionFlags) parseRepository(names []string) error {
+	if f.repository == "" {
+		return nil
+	}
+	if f.selector != "" || len(names) != 1 {
+		return errUsage(errors.New("--repository names one finding's repository; name exactly one finding"))
+	}
+	repo, err := action.ParseRepository(f.repository)
+	if err != nil {
+		return errUsage(err)
+	}
+	f.repo = repo
+	return nil
 }
 
 // runApproveBackfill routes `approve backfillrequest` onto the decision path
@@ -248,7 +294,11 @@ func applyOne(ctx context.Context, opts *Options, env *kubecfg.Env,
 			return err
 		}
 		var err error
-		changed, err = action.Apply(&fnd, verb, user, f.note, now())
+		if verb == action.VerbRecheck {
+			changed, err = action.Recheck(&fnd, user, f.repo, now())
+		} else {
+			changed, err = action.Apply(&fnd, verb, user, f.note, now())
+		}
 		if err != nil {
 			return fmt.Errorf("%w (phase %s)", err, fnd.Status.Phase)
 		}
@@ -284,6 +334,8 @@ func past(verb string) string {
 		return "retried"
 	case action.VerbSuspend:
 		return "suspended"
+	case action.VerbRecheck:
+		return "rechecked"
 	default:
 		// approve, resume and expedite all end in 'e'.
 		return verb + "d"

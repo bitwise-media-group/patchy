@@ -8,10 +8,10 @@
 #
 # WHY THIS EXISTS
 #
-# The custom verbs (approve, retry, expedite, suspend, resume) let a grant say
-# "this developer may approve findings, and nothing else". The status server
-# can enforce that by itself, because it writes as its own ServiceAccount and
-# asks SubjectAccessReview first. Anything that writes as the *user* (the
+# The custom verbs (approve, retry, recheck, expedite, suspend, resume) let a
+# grant say "this developer may approve findings, and nothing else". The status
+# server can enforce that by itself, because it writes as its own
+# ServiceAccount and asks SubjectAccessReview first. Anything that writes as the *user* (the
 # patchy CLI, kubectl, curl) is authorized by the API server. RBAC has no
 # concept of a field: `update` on findings grants the entire object.
 # Admission control is the only server-side mechanism that can express the
@@ -134,6 +134,17 @@ spec:
               " requires the 'expedite' verb on findings.patchy.bitwisemedia.uk"
           reason: Forbidden
 
+        # A recheck may name the repository context-controller then writes onto
+        # spec.repository. That is why spec.repository itself stays frozen below:
+        # a user reaches it only through this verb, and only while it is unset.
+        - expression: >-
+              (variables.old != null && variables.old.spec.?recheck == object.spec.?recheck)
+              || variables.auth.check('recheck').allowed()
+          messageExpression: >-
+              "changing spec.recheck on finding " + object.metadata.name +
+              " requires the 'recheck' verb on findings.patchy.bitwisemedia.uk"
+          reason: Forbidden
+
         # --- everything else in spec belongs to the pipeline -----------------
         #
         # Listed field by field because CEL cannot subtract keys from a
@@ -162,7 +173,7 @@ spec:
               )
           messageExpression: >-
               "finding " + object.metadata.name + " is written by the patchy pipeline; " +
-              "only spec.suspend, spec.approval, spec.retry, spec.expedite and spec.related " +
+              "only spec.suspend, spec.approval, spec.retry, spec.expedite, spec.recheck and spec.related " +
               "may be changed by a user, and each needs its own verb"
           reason: Forbidden
 

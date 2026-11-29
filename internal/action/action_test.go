@@ -48,6 +48,28 @@ func failed(from v1alpha1.Phase, mutate ...func(*v1alpha1.Finding)) *v1alpha1.Fi
 	}}, mutate...)...)
 }
 
+// revivable gives a handed-off finding what a revival needs to take effect:
+// a repository and a completed investigation.
+func revivable(f *v1alpha1.Finding) {
+	f.Spec.Repository = &v1alpha1.FindingRepository{
+		Type: v1alpha1.RepositoryTypeGitHub, URL: "https://github.com/acme/shop", Name: "acme/shop",
+	}
+	f.Status.Investigation = &v1alpha1.InvestigationSummary{Name: "fnd-1-inv-1", Attempt: 1}
+}
+
+// noRepoHandOff is a finding the investigation gate handed off because no
+// repository was identified.
+func noRepoHandOff(mutate ...func(*v1alpha1.Finding)) *v1alpha1.Finding {
+	done := at(-time.Hour)
+	return finding(v1alpha1.PhaseHandedOff, append([]func(*v1alpha1.Finding){func(f *v1alpha1.Finding) {
+		f.Status.CompletedAt = &done
+		f.Status.Conditions = []metav1.Condition{{
+			Type: v1alpha1.ConditionForgeResolved, Status: metav1.ConditionFalse,
+			Reason: v1alpha1.ReasonNoRepository,
+		}}
+	}}, mutate...)...)
+}
+
 // allPhases is every phase in the enum, so the tables below can assert the
 // unavailable set exhaustively rather than by sampling.
 var allPhases = []v1alpha1.Phase{
@@ -168,9 +190,26 @@ func TestApplyApprove(t *testing.T) {
 		},
 		{
 			name:        "approve handed off",
-			finding:     finding(v1alpha1.PhaseHandedOff),
+			finding:     finding(v1alpha1.PhaseHandedOff, revivable),
 			verb:        VerbApprove,
 			wantChanged: true,
+		},
+		{
+			// remediation-controller can only revive a finding with a
+			// repository and an investigation to remediate from, so an
+			// approval of any other hand-off would never take effect.
+			name:    "approve a hand-off with no repository",
+			finding: noRepoHandOff(),
+			verb:    VerbApprove,
+			wantErr: ErrUnavailable,
+		},
+		{
+			name: "approve a hand-off with no investigation",
+			finding: finding(v1alpha1.PhaseHandedOff, revivable, func(f *v1alpha1.Finding) {
+				f.Status.Investigation = nil
+			}),
+			verb:    VerbApprove,
+			wantErr: ErrUnavailable,
 		},
 		{
 			name:    "approve outside the approval phases",
@@ -183,7 +222,7 @@ func TestApplyApprove(t *testing.T) {
 			// completedAt, so one older than it can never revive the finding
 			// and must be replaced rather than honoured.
 			name: "approve replaces a stale handed-off approval",
-			finding: finding(v1alpha1.PhaseHandedOff, func(f *v1alpha1.Finding) {
+			finding: finding(v1alpha1.PhaseHandedOff, revivable, func(f *v1alpha1.Finding) {
 				done := at(-time.Hour)
 				f.Spec.Approval = &v1alpha1.Approval{By: "old", At: at(-2 * time.Hour)}
 				f.Status.CompletedAt = &done
@@ -198,7 +237,7 @@ func TestApplyApprove(t *testing.T) {
 		},
 		{
 			name: "approve keeps a fresh approval",
-			finding: finding(v1alpha1.PhaseHandedOff, func(f *v1alpha1.Finding) {
+			finding: finding(v1alpha1.PhaseHandedOff, revivable, func(f *v1alpha1.Finding) {
 				done := at(-time.Hour)
 				f.Spec.Approval = &v1alpha1.Approval{By: "old", At: at(-30 * time.Minute)}
 				f.Status.CompletedAt = &done
@@ -211,6 +250,171 @@ func TestApplyApprove(t *testing.T) {
 			},
 		},
 	})
+}
+
+func TestApplyRecheck(t *testing.T) {
+	runApplyCases(t, []applyCase{
+		{
+			name:        "recheck a hand-off with no repository",
+			finding:     noRepoHandOff(),
+			verb:        VerbRecheck,
+			wantChanged: true,
+			check: func(t *testing.T, f *v1alpha1.Finding) {
+				r := f.Spec.Recheck
+				if r == nil || r.By != "op@acme.test" || !r.At.Equal(&metav1.Time{Time: testClock}) || r.Repository != nil {
+					t.Errorf("spec.recheck = %+v", r)
+				}
+				// The phase edge belongs to context-controller.
+				if f.Status.Phase != v1alpha1.PhaseHandedOff {
+					t.Errorf("phase moved to %q", f.Status.Phase)
+				}
+			},
+		},
+		{
+			name: "a pending recheck is not repeated",
+			finding: noRepoHandOff(func(f *v1alpha1.Finding) {
+				f.Spec.Recheck = &v1alpha1.RecheckRequest{By: "first", At: at(-time.Minute)}
+			}),
+			verb: VerbRecheck,
+			check: func(t *testing.T, f *v1alpha1.Finding) {
+				if f.Spec.Recheck.By != "first" {
+					t.Errorf("recheck.by = %q, want the pending request kept", f.Spec.Recheck.By)
+				}
+			},
+		},
+		{
+			// A recheck that already ran and was handed off again is stale.
+			name: "a consumed recheck is replaced",
+			finding: noRepoHandOff(func(f *v1alpha1.Finding) {
+				f.Spec.Recheck = &v1alpha1.RecheckRequest{By: "first", At: at(-2 * time.Hour)}
+			}),
+			verb:        VerbRecheck,
+			wantChanged: true,
+		},
+		{
+			// Closing the tracking issue hands a finding off without the
+			// gate's NoRepository verdict; a recheck has nothing to redo.
+			name:    "a hand-off for another reason",
+			finding: finding(v1alpha1.PhaseHandedOff),
+			verb:    VerbRecheck,
+			wantErr: ErrUnavailable,
+		},
+		{
+			name:    "a hand-off that has a repository",
+			finding: noRepoHandOff(revivable),
+			verb:    VerbRecheck,
+			wantErr: ErrUnavailable,
+		},
+		{
+			name: "a no-repository verdict outside HandedOff",
+			finding: noRepoHandOff(func(f *v1alpha1.Finding) {
+				f.Status.Phase = v1alpha1.PhaseEnhanced
+			}),
+			verb:    VerbRecheck,
+			wantErr: ErrUnavailable,
+		},
+	})
+}
+
+func TestRecheckWithRepository(t *testing.T) {
+	shop := &v1alpha1.FindingRepository{
+		Type: v1alpha1.RepositoryTypeGitHub, URL: "https://github.com/acme/shop", Name: "acme/shop",
+	}
+	infra := &v1alpha1.FindingRepository{
+		Type: v1alpha1.RepositoryTypeGitHub, URL: "https://github.com/acme/infra", Name: "acme/infra",
+	}
+	cases := []struct {
+		name        string
+		pending     *v1alpha1.RecheckRequest
+		repo        *v1alpha1.FindingRepository
+		wantChanged bool
+		wantRepo    *v1alpha1.FindingRepository
+	}{
+		{name: "records the repository", repo: shop, wantChanged: true, wantRepo: shop},
+		{
+			name:     "the same repository again is a no-op",
+			pending:  &v1alpha1.RecheckRequest{By: "first", At: at(-time.Minute), Repository: shop},
+			repo:     &v1alpha1.FindingRepository{URL: "https://GitHub.com/Acme/Shop"},
+			wantRepo: shop,
+		},
+		{
+			name:        "a different repository replaces a pending one",
+			pending:     &v1alpha1.RecheckRequest{By: "first", At: at(-time.Minute), Repository: shop},
+			repo:        infra,
+			wantChanged: true,
+			wantRepo:    infra,
+		},
+		{
+			name:        "a repository upgrades a pending bare recheck",
+			pending:     &v1alpha1.RecheckRequest{By: "first", At: at(-time.Minute)},
+			repo:        shop,
+			wantChanged: true,
+			wantRepo:    shop,
+		},
+		{
+			name:     "a bare recheck leaves a pending repository alone",
+			pending:  &v1alpha1.RecheckRequest{By: "first", At: at(-time.Minute), Repository: shop},
+			wantRepo: shop,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := noRepoHandOff(func(f *v1alpha1.Finding) { f.Spec.Recheck = tc.pending })
+			changed, err := Recheck(f, "op@acme.test", tc.repo, testClock)
+			if err != nil {
+				t.Fatalf("err = %v", err)
+			}
+			if changed != tc.wantChanged {
+				t.Errorf("changed = %v, want %v", changed, tc.wantChanged)
+			}
+			if got := f.Spec.Recheck.Repository; got != tc.wantRepo {
+				t.Errorf("recheck.repository = %+v, want %+v", got, tc.wantRepo)
+			}
+		})
+	}
+}
+
+func TestParseRepository(t *testing.T) {
+	cases := []struct {
+		in       string
+		wantURL  string
+		wantName string
+	}{
+		{in: "acme/shop", wantURL: "https://github.com/acme/shop", wantName: "acme/shop"},
+		{in: "  acme/shop.js  ", wantURL: "https://github.com/acme/shop.js", wantName: "acme/shop.js"},
+		{in: "https://github.com/acme/shop", wantURL: "https://github.com/acme/shop", wantName: "acme/shop"},
+		{in: "https://github.com/acme/shop.git", wantURL: "https://github.com/acme/shop", wantName: "acme/shop"},
+		{in: "https://github.com/acme/shop/", wantURL: "https://github.com/acme/shop", wantName: "acme/shop"},
+		{in: "https://GHE.Acme.test/acme/shop", wantURL: "https://ghe.acme.test/acme/shop", wantName: "acme/shop"},
+		{in: ""},
+		{in: "acme"},
+		{in: "acme/shop/extra"},
+		{in: "acme/../shop"},
+		{in: "../shop"},
+		{in: "acme/sh op"},
+		{in: "http://github.com/acme/shop"},
+		{in: "https://user@github.com/acme/shop"},
+		{in: "https://github.com/acme/shop?x=1"},
+		{in: "https://github.com/acme/shop/tree/main"},
+		{in: "git@github.com:acme/shop.git"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.in, func(t *testing.T) {
+			got, err := ParseRepository(tc.in)
+			if tc.wantURL == "" {
+				if !errors.Is(err, ErrBadRepository) {
+					t.Fatalf("ParseRepository(%q) = %+v, %v; want ErrBadRepository", tc.in, got, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ParseRepository(%q): %v", tc.in, err)
+			}
+			if got.URL != tc.wantURL || got.Name != tc.wantName || got.Type != v1alpha1.RepositoryTypeGitHub {
+				t.Errorf("ParseRepository(%q) = %+v, want url %s name %s", tc.in, got, tc.wantURL, tc.wantName)
+			}
+		})
+	}
 }
 
 func TestApplyRetryExpedite(t *testing.T) {
@@ -386,6 +590,16 @@ func TestAvailable(t *testing.T) {
 			name:    "failed offers retry",
 			finding: failed(v1alpha1.PhaseInvestigating),
 			want:    []string{VerbRetry},
+		},
+		{
+			name:    "a hand-off with no repository offers recheck, not approve",
+			finding: noRepoHandOff(),
+			want:    []string{VerbRecheck},
+		},
+		{
+			name:    "a revivable hand-off offers approve",
+			finding: finding(v1alpha1.PhaseHandedOff, revivable),
+			want:    []string{VerbApprove},
 		},
 		{
 			name:    "terminal finding offers nothing",

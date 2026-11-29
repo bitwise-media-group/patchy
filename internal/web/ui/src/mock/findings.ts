@@ -618,6 +618,47 @@ const findings: Finding[] = [
     completedAt: "2026-07-10T04:44:08Z",
   },
   {
+    name: "scc-non-org-iam-7d21e0",
+    createdAt: "2026-07-15T09:12:40Z",
+    integration: "google-cloud",
+    source: "gcp-scc",
+    // A cloud finding whose resource carried no ownership labels: the gate
+    // handed it off for want of a repository, so it offers a recheck.
+    cloudResource: {
+      provider: "google",
+      name: "//cloudresourcemanager.googleapis.com/projects/1234567890",
+      type: "google.cloud.resourcemanager.Project",
+      project: "projects/1234567890",
+      displayName: "acme-media-prod",
+    },
+    advisories: ["category:NON_ORG_IAM_MEMBER"],
+    ruleID: "NON_ORG_IAM_MEMBER",
+    title: "Non org iam member",
+    description:
+      "A user outside of your organization has IAM permissions on a project, folder, or organization.\n\n" +
+      "### Affected resource\n\n| | |\n| --- | --- |\n" +
+      "| **Resource** | `//cloudresourcemanager.googleapis.com/projects/1234567890` |\n" +
+      "| **Name** | acme-media-prod |\n| **Type** | `google.cloud.resourcemanager.Project` |\n\n" +
+      "### Detector properties\n\n**`cli_remediation`**\n\n" +
+      "- `gcloud projects remove-iam-policy-binding acme-media-prod --member=user:contractor@example.com --role=roles/viewer`\n\n" +
+      "**`compliance_standards`**\n\n```yaml\ncis:\n- ids:\n  - \"1.1\"\n  version: \"2.0\"\n```\n\n" +
+      "---\n*Finding `organizations/1/sources/2/findings/3`, reported by Google Cloud Security Command Center.*",
+    severity: "high",
+    alerts: [{ id: "organizations/1/sources/2/findings/3" }],
+    phase: "HandedOff",
+    phaseTimes: [
+      { phase: "Opened", at: "2026-07-15T09:12:40Z" },
+      { phase: "Enhanced", at: "2026-07-15T10:12:41Z" },
+      { phase: "HandedOff", at: "2026-07-15T10:12:42Z" },
+    ],
+    recheckable: true,
+    firstObservedAt: "2026-07-15T09:12:40Z",
+    owners: [],
+    priority: "high",
+    lastFailureReason: "finding has no identifiable repository",
+    completedAt: "2026-07-15T10:12:42Z",
+  },
+  {
     name: "ccs-prod-media-buckets-3391aa",
     createdAt: "2026-07-14T02:52:18Z",
     integration: "cloud-bitwise",

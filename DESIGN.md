@@ -133,9 +133,12 @@ across the estate.
 
 `Finding.status.phase`: `Opened → Enhanced → Investigating → Queued → Remediating → InReview → Remediated`, with
 `AwaitingApproval` before `Queued` when a human must approve, and `Dismissed` / `HandedOff` / `Failed` as the
-other terminal phases (`HandedOff` is revivable by a later approval; `Failed` by a human retry, which recovers
-the finding to the state it failed from — `Enhanced` for a failed investigation, `Queued` for a failed
-remediation or an unmerged PR). A human may also mark a finding **expedited** (`spec.expedite`): the
+other terminal phases (`HandedOff` is revivable by a later approval when it has a repository and an investigation;
+`Failed` by a human retry, which recovers the finding to the state it failed from — `Enhanced` for a failed
+investigation, `Queued` for a failed remediation or an unmerged PR). A finding handed off because no repository
+was identified takes a human **recheck** (`spec.recheck`) instead: the context-controller re-runs the enhancers,
+first pinning any repository the human named, and returns it to `Enhanced` for the gate to decide again. A human
+may also mark a finding **expedited** (`spec.expedite`): the
 investigation gate skips the accumulation window and minimum age, and both schedulers rank its runs ahead of all
 non-expedited work. Accumulation is a condition, not a phase — alerts fold in concurrently with enhancement.
 Each edge has exactly one writer component; the transition table lives in `api/v1alpha1/transitions.go` and is

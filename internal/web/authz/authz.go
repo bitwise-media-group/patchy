@@ -28,6 +28,9 @@ const (
 	// VerbRetry is the custom RBAC verb behind the retry action (recover a
 	// Failed finding to the state it failed from).
 	VerbRetry = action.VerbRetry
+	// VerbRecheck is the custom RBAC verb behind the recheck action (look
+	// for a handed-off finding's repository again, optionally naming it).
+	VerbRecheck = action.VerbRecheck
 	// VerbExpedite is the custom RBAC verb behind the expedite action (skip
 	// the waiting stages: accumulation, minimum age, queue position).
 	VerbExpedite = action.VerbExpedite
@@ -67,7 +70,7 @@ var MaintainedVerbs = action.MaintainedVerbs
 const group = "patchy.bitwisemedia.uk"
 
 // defaultTTL bounds how stale a cached grant may be. It is short so a
-// revoked approver loses the buttons within seconds; the fourteen SARs per
+// revoked approver loses the buttons within seconds; the fifteen SARs per
 // identity per window (see Reviewer.Grants) are cheap.
 const defaultTTL = 20 * time.Second
 
@@ -181,7 +184,7 @@ func NewReviewer(c client.Client, namespace string, ttl time.Duration) *Reviewer
 // Grants resolves the identity's grants: native get on findings for View,
 // on findingrollups for Metrics and on integrations for Config, then one
 // review per custom verb on its own resource, the scoped maintainer verbs
-// included (14 SARs per identity per TTL window).
+// included (15 SARs per identity per TTL window).
 func (r *Reviewer) Grants(ctx context.Context, id auth.Identity) (Grants, error) {
 	key := cacheKey(id)
 	r.mu.Lock()

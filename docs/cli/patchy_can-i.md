@@ -7,11 +7,11 @@ Show which actions your RBAC allows
 Show what you may do in this namespace.
 
 Each action is a custom RBAC verb, granted on its own. Holding 'approve' says
-nothing about 'suspend'. The per-finding verbs (approve, retry, expedite,
-suspend, resume) apply to findings. The integration-scoped verbs (backfill,
-replay, reset) apply to integrations. With no argument this prints every verb
-and your answer for each, which is the fastest way to see why something was
-refused.
+nothing about 'suspend'. The per-finding verbs (approve, retry, recheck,
+expedite, suspend, resume) apply to findings. The integration-scoped verbs
+(backfill, replay, reset) apply to integrations. With no argument this prints
+every verb and your answer for each, which is the fastest way to see why
+something was refused.
 
 ```
 patchy can-i [verb] [flags]

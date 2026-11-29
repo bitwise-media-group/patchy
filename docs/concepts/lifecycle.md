@@ -2,9 +2,9 @@
 
 The `Finding` custom resource is the authoritative state machine for one security finding. `api/v1alpha1` defines the
 phases and the table of legal transitions (`transitions.go`). `SetPhase` refuses an illegal move, so a controller cannot
-invent a transition by accident. This page is the one reference for phases, verdict routing, retry and expedite. Other
-pages link here instead of repeating it. Labels on the tracking issue are a one-way projection of this state. See
-[Issue labels](issue-labels.md).
+invent a transition by accident. This page is the one reference for phases, verdict routing, retry, recheck and
+expedite. Other pages link here instead of repeating it. Labels on the tracking issue are a one-way projection of this
+state. See [Issue labels](issue-labels.md).
 
 ## Phases
 
@@ -27,7 +27,7 @@ closed without a change.
 | <span class="pt-pill">Remediated</span>                      | Pull request merged. **Terminal**                                                                             |
 | <span class="pt-pill pt-pill--red">Failed</span>             | Attempts exhausted, a fatal stage outcome, or the PR closed unmerged. **Terminal**, retryable                 |
 | <span class="pt-pill pt-pill--soil">Dismissed</span>         | Verdict `ignore`: alerts dismissed, issue closed. **Terminal**, revivable                                     |
-| <span class="pt-pill pt-pill--amber">HandedOff</span>        | Verdict `manual`, a remediation the agent judged unsafe, or a human closed the issue. **Terminal**, revivable |
+| <span class="pt-pill pt-pill--amber">HandedOff</span>        | Verdict `manual`, no repository, an unsafe remediation, or a human closed the issue. **Terminal**, revivable  |
 
 Entering a terminal phase sets `status.completedAt`, which starts the
 [finding TTL](../configuration/remediation-controller.md). The TTL is 14 days by default, and the `FindingRollup`
@@ -36,6 +36,7 @@ objects keep the statistics after deletion. A finding can leave every terminal p
 
 - **Dismissed → HandedOff** when someone reopens the tracking issue.
 - **HandedOff → Queued** on an approval newer than the finding's completion.
+- **HandedOff → Enhanced** on a human [recheck](#recheck) of a finding handed off for want of a repository.
 - **Failed → Enhanced** or **Failed → Queued** on a human [retry](#retry).
 
 ## Verdict routing
@@ -76,6 +77,7 @@ stateDiagram-v2
     [*] --> Opened : integration
     Opened --> Enhanced : context
     Enhanced --> Investigating : investigation (lease)
+    Enhanced --> HandedOff : no repository
     Investigating --> Enhanced : retry revert
     Investigating --> Queued : verdict remediate, confident
     Investigating --> AwaitingApproval : low confidence / breaking hold
@@ -92,6 +94,7 @@ stateDiagram-v2
     InReview --> Failed : PR closed unmerged
     Dismissed --> HandedOff : issue reopened
     HandedOff --> Queued : approval revival
+    HandedOff --> Enhanced : recheck
     Failed --> Enhanced : retry (investigation)
     Failed --> Queued : retry (remediation)
     Remediated --> [*]
@@ -114,15 +117,17 @@ Each controller owns its own edges. Grouped by writer:
 
 ### context-controller
 
-| From     | To         | Trigger                      |
-| -------- | ---------- | ---------------------------- |
-| `Opened` | `Enhanced` | The enhancer chain completed |
+| From        | To         | Trigger                                                                 |
+| ----------- | ---------- | ----------------------------------------------------------------------- |
+| `Opened`    | `Enhanced` | The enhancer chain completed                                            |
+| `HandedOff` | `Enhanced` | `spec.recheck` newer than the completion; the enhancer chain ran again  |
 
 ### investigation-controller
 
 | From            | To                 | Trigger                                                                     |
 | --------------- | ------------------ | --------------------------------------------------------------------------- |
 | `Enhanced`      | `Investigating`    | The gate admits it (accumulation closed, minimum age); `Investigation` made |
+| `Enhanced`      | `HandedOff`        | The gate finds no repository (`ForgeResolved: False`, `NoRepository`)       |
 | `Investigating` | `Enhanced`         | Recoverable Job failure with attempts left                                  |
 | `Investigating` | `Queued`           | Verdict `remediate`, confident                                              |
 | `Investigating` | `AwaitingApproval` | Verdict `remediate`, below the threshold, a breaking change, or a secret    |
@@ -158,6 +163,7 @@ RBAC verb on `findings.patchy.bitwisemedia.uk`.
 | -------- | --------------- | --------------------------------- | --------------------------------------------------------------------- |
 | Approve  | `spec.approval` | `AwaitingApproval` or `HandedOff` | Releases the hold, or revives a handed-off finding into the queue     |
 | Retry    | `spec.retry`    | `Failed`                          | Recovers the finding to the state it failed from                      |
+| Recheck  | `spec.recheck`  | `HandedOff` with no repository    | Looks for the repository again, or takes one a human names            |
 | Expedite | `spec.expedite` | any phase up to `Queued`          | Skips the waiting stages and jumps both queues for the finding's life |
 | Suspend  | `spec.suspend`  | any non-terminal phase            | Pauses pipeline progress until cleared                                |
 | Resume   | `spec.suspend`  | a suspended finding               | Lifts the pause                                                       |
@@ -170,12 +176,34 @@ same `spec.approval` record (who, when, an optional note). The remediation-contr
 approval wins, with one exception. On a handed-off finding, an approval recorded before the finding completed can never
 revive it, so a new approval replaces it.
 
+Reviving a handed-off finding re-queues its remediation, which needs a repository and an investigation to work from.
+Approve is therefore only offered on a hand-off that has both. A finding handed off because no repository was identified
+takes a [recheck](#recheck) instead.
+
 ### Retry
 
 A retry recovers a `Failed` finding to the recoverable state immediately before the failure. A failed investigation
 reverts to `Enhanced`, and the investigation gate opens the next attempt. A failed remediation, or a pull request closed
 without merging, re-queues to `Queued`, and the remediation spawner creates the next attempt. The recovery uses up the
 retry and sets the `Retried` condition. If the finding fails again, it needs another retry.
+
+### Recheck
+
+A finding with no repository can never be investigated, so the investigation gate hands it off (`ForgeResolved: False`,
+reason `NoRepository`). That is usually a cloud finding whose resource carries no ownership labels for an enhancer to
+resolve a repository from. Recheck is for that hand-off alone. The status page's **Recheck** button and
+`patchy recheck finding` write `spec.recheck` (who, when, and optionally a repository). The context-controller then:
+
+1. Writes the repository the human named, if any, onto `spec.repository`. It takes precedence over anything an enhancer
+   resolves. `spec.repository` is still set at most once: a user can reach it only through a recheck, and only while it
+   is unset.
+2. Runs the enhancer chain again, which may resolve a repository if none was named. A resource labelled since the
+   hand-off will now resolve.
+3. Moves the finding `HandedOff → Enhanced` and sets the `Rechecked` condition.
+
+From `Enhanced` the gate decides as it always does. A finding with a repository goes on to Forge resolution and a fresh
+investigation. A named repository that no `Forge` covers parks the finding at `Enhanced` with `NoForgeMatch` until one
+does. A finding still without a repository is handed off again, and can be rechecked again later.
 
 ### Expedite
 
@@ -198,6 +226,7 @@ a Finding **while** enhancement runs, so the close of the window cannot be a pha
 | `Investigated`         | Finding                                                | Analysis completed; the reason carries the verdict                                                           |
 | `Approved`             | Finding                                                | A `spec.approval` was accepted                                                                               |
 | `Retried`              | Finding                                                | A `spec.retry` was consumed; the message names the requester                                                 |
+| `Rechecked`            | Finding                                                | A `spec.recheck` was consumed; the message names the requester and any repository they named                 |
 | `ForgeResolved`        | Finding                                                | The repository resolved to exactly one Forge (`False` reasons: `NoRepository`, `NoForgeMatch`, `Ambiguous`)  |
 | `RolledUp<Scope>`      | Finding                                                | Rollup accounting, one per scope (`Total`, `Repository`, `Harness`, `Model`): exactly-once, finalizer-backed |
 | `Complete`             | Investigation, Remediation, Evaluation, EvaluationUnit | The stage or unit settled; the reason carries the outcome                                                    |

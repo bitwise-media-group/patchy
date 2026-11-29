@@ -43,12 +43,39 @@ func actionFinding(phase v1alpha1.Phase, mutate ...func(*v1alpha1.Finding)) *v1a
 	return f
 }
 
+// revivableHandOff gives a handed-off finding what a revival needs: a
+// repository and an investigation to remediate from.
+func revivableHandOff(f *v1alpha1.Finding) {
+	f.Spec.Repository = &v1alpha1.FindingRepository{
+		Type: v1alpha1.RepositoryTypeGitHub, URL: "https://github.com/acme/shop", Name: "acme/shop",
+	}
+	f.Status.Investigation = &v1alpha1.InvestigationSummary{Name: "fnd-1-inv-1", Attempt: 1}
+}
+
+// noRepoHandOff marks a finding handed off by the gate for want of a
+// repository.
+func noRepoHandOff(done metav1.Time) func(*v1alpha1.Finding) {
+	return func(f *v1alpha1.Finding) {
+		f.Status.CompletedAt = &done
+		f.Status.Conditions = []metav1.Condition{{
+			Type: v1alpha1.ConditionForgeResolved, Status: metav1.ConditionFalse,
+			Reason: v1alpha1.ReasonNoRepository, LastTransitionTime: done,
+		}}
+	}
+}
+
 // postAction drives one action through the full handler stack.
 func postAction(t *testing.T, s *Server, name, verb string) (*http.Response, string) {
 	t.Helper()
+	return postActionBody(t, s, name, verb, "")
+}
+
+// postActionBody drives one action with a request body.
+func postActionBody(t *testing.T, s *Server, name, verb, payload string) (*http.Response, string) {
+	t.Helper()
 	ts := httptest.NewServer(s.Handler())
 	defer ts.Close()
-	res, err := http.Post(ts.URL+"/api/findings/"+name+"/actions/"+verb, "", nil)
+	res, err := http.Post(ts.URL+"/api/findings/"+name+"/actions/"+verb, "application/json", strings.NewReader(payload))
 	if err != nil {
 		t.Fatalf("POST: %v", err)
 	}
@@ -71,6 +98,7 @@ type actionCase struct {
 	name       string
 	finding    *v1alpha1.Finding
 	verb       string
+	body       string
 	wantStatus int
 	wantBody   string
 	check      func(t *testing.T, f *v1alpha1.Finding)
@@ -84,7 +112,7 @@ func runActionCases(t *testing.T, cases []actionCase) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := testServer(t, tc.finding)
 			s.auth, s.granter = stubAuth{id: operator}, stubGranter{grants: allGrants()}
-			res, body := postAction(t, s, tc.finding.Name, tc.verb)
+			res, body := postActionBody(t, s, tc.finding.Name, tc.verb, tc.body)
 			if res.StatusCode != tc.wantStatus {
 				t.Fatalf("status = %d (%s), want %d", res.StatusCode, body, tc.wantStatus)
 			}
@@ -127,7 +155,7 @@ func TestHandleAction(t *testing.T) {
 		},
 		{
 			name: "approve replaces stale HandedOff approval",
-			finding: actionFinding(v1alpha1.PhaseHandedOff, func(f *v1alpha1.Finding) {
+			finding: actionFinding(v1alpha1.PhaseHandedOff, revivableHandOff, func(f *v1alpha1.Finding) {
 				f.Spec.Approval = &v1alpha1.Approval{By: "old", At: staleAt}
 				f.Status.CompletedAt = &doneAt
 			}),
@@ -141,7 +169,7 @@ func TestHandleAction(t *testing.T) {
 		},
 		{
 			name: "approve keeps fresh approval",
-			finding: actionFinding(v1alpha1.PhaseHandedOff, func(f *v1alpha1.Finding) {
+			finding: actionFinding(v1alpha1.PhaseHandedOff, revivableHandOff, func(f *v1alpha1.Finding) {
 				f.Spec.Approval = &v1alpha1.Approval{By: "old", At: freshAt}
 				f.Status.CompletedAt = &doneAt
 			}),
@@ -210,6 +238,89 @@ func TestHandleAction(t *testing.T) {
 			finding:    actionFinding(v1alpha1.PhaseQueued),
 			verb:       "escalate",
 			wantStatus: http.StatusNotFound,
+		},
+	}
+	runActionCases(t, cases)
+}
+
+func TestHandleActionRecheck(t *testing.T) {
+	doneAt := metav1.NewTime(testClock.Add(-time.Hour))
+	cases := []actionCase{
+		{
+			name:       "recheck without a body",
+			finding:    actionFinding(v1alpha1.PhaseHandedOff, noRepoHandOff(doneAt)),
+			verb:       "recheck",
+			wantStatus: http.StatusOK,
+			check: func(t *testing.T, f *v1alpha1.Finding) {
+				if f.Spec.Recheck == nil || f.Spec.Recheck.By != "op@acme.test" || f.Spec.Recheck.Repository != nil {
+					t.Errorf("recheck = %+v", f.Spec.Recheck)
+				}
+				// The phase edge belongs to context-controller, and the
+				// repository reaches spec only through it.
+				if f.Status.Phase != v1alpha1.PhaseHandedOff || f.Spec.Repository != nil {
+					t.Errorf("phase %q repository %+v moved", f.Status.Phase, f.Spec.Repository)
+				}
+			},
+		},
+		{
+			name:       "recheck naming a repository",
+			finding:    actionFinding(v1alpha1.PhaseHandedOff, noRepoHandOff(doneAt)),
+			verb:       "recheck",
+			body:       `{"repository": "https://github.com/acme/shop.git"}`,
+			wantStatus: http.StatusOK,
+			check: func(t *testing.T, f *v1alpha1.Finding) {
+				r := f.Spec.Recheck
+				if r == nil || r.Repository == nil || r.Repository.URL != "https://github.com/acme/shop" ||
+					r.Repository.Name != "acme/shop" {
+					t.Errorf("recheck = %+v", r)
+				}
+			},
+		},
+		{
+			name:       "an empty repository is a bare recheck",
+			finding:    actionFinding(v1alpha1.PhaseHandedOff, noRepoHandOff(doneAt)),
+			verb:       "recheck",
+			body:       `{"repository": "  "}`,
+			wantStatus: http.StatusOK,
+			check: func(t *testing.T, f *v1alpha1.Finding) {
+				if f.Spec.Recheck == nil || f.Spec.Recheck.Repository != nil {
+					t.Errorf("recheck = %+v", f.Spec.Recheck)
+				}
+			},
+		},
+		{
+			name:       "a malformed repository is rejected before any write",
+			finding:    actionFinding(v1alpha1.PhaseHandedOff, noRepoHandOff(doneAt)),
+			verb:       "recheck",
+			body:       `{"repository": "not a repo"}`,
+			wantStatus: http.StatusBadRequest,
+			wantBody:   `"not a repo" is not a repository. Use owner/name, or the repository's https URL.`,
+			check: func(t *testing.T, f *v1alpha1.Finding) {
+				if f.Spec.Recheck != nil {
+					t.Errorf("recheck written: %+v", f.Spec.Recheck)
+				}
+			},
+		},
+		{
+			name:       "a body that is not JSON",
+			finding:    actionFinding(v1alpha1.PhaseHandedOff, noRepoHandOff(doneAt)),
+			verb:       "recheck",
+			body:       `acme/shop`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "recheck a hand-off that has a repository",
+			finding:    actionFinding(v1alpha1.PhaseHandedOff, revivableHandOff, noRepoHandOff(doneAt)),
+			verb:       "recheck",
+			wantStatus: http.StatusForbidden,
+			wantBody:   "Action recheck is not available for finding fnd-1 (phase HandedOff).",
+		},
+		{
+			name:       "approve a hand-off with no repository",
+			finding:    actionFinding(v1alpha1.PhaseHandedOff, noRepoHandOff(doneAt)),
+			verb:       "approve",
+			wantStatus: http.StatusForbidden,
+			wantBody:   "Action approve is not available for finding fnd-1 (phase HandedOff).",
 		},
 	}
 	runActionCases(t, cases)

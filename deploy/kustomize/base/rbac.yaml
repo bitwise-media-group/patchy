@@ -363,8 +363,8 @@ subjects:
 ---
 # ---- status-server ----------------------------------------------------------
 # The status page backend. It reads Findings/FindingRollups for the
-# projection and writes SPEC only: spec.approval, spec.retry, spec.expedite
-# and spec.suspend on Findings, and spec.replay and spec.reset on
+# projection and writes SPEC only: spec.approval, spec.retry, spec.recheck,
+# spec.expedite and spec.suspend on Findings, and spec.replay and spec.reset on
 # Integrations. It also files BackfillRequests and records an operator's
 # spec.decision on one. It has no */status access. The status server never
 # moves a phase (each edge in the transition table keeps a single writer),
@@ -479,10 +479,10 @@ subjects:
 # SubjectAccessReview is a cluster-scoped, create-only API, so a namespaced
 # Role cannot grant it. The status server uses it to answer "may user U
 # <verb> <resource> in patchy?" for the signed-in user. That covers the
-# custom verbs on findings (approve, retry, expedite, suspend, resume, and
-# the scoped approve-maintained and expedite-maintained) and on integrations
-# (backfill, backfill-maintained, replay, reset), and the native get that
-# gates viewing (see rbac.users.example.yaml for the grant grammar).
+# custom verbs on findings (approve, retry, recheck, expedite, suspend,
+# resume, and the scoped approve-maintained and expedite-maintained) and on
+# integrations (backfill, backfill-maintained, replay, reset), and the native
+# get that gates viewing (see rbac.users.example.yaml for the grant grammar).
 # Review-only: this grants no power to act, only to ask.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole

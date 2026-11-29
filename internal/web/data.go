@@ -117,12 +117,19 @@ type Finding struct {
 	Severity      string         `json:"severity,omitempty"`
 	Alerts        []Alert        `json:"alerts,omitempty"`
 	// OverflowAlerts counts alerts dropped past the accumulation cap.
-	OverflowAlerts  int32          `json:"overflowAlerts,omitempty"`
-	Related         []Related      `json:"related,omitempty"`
-	Suspend         bool           `json:"suspend,omitempty"`
-	Approval        *Approval      `json:"approval,omitempty"`
-	Retry           *ActionRequest `json:"retry,omitempty"`
-	Expedite        *ActionRequest `json:"expedite,omitempty"`
+	OverflowAlerts int32          `json:"overflowAlerts,omitempty"`
+	Related        []Related      `json:"related,omitempty"`
+	Suspend        bool           `json:"suspend,omitempty"`
+	Approval       *Approval      `json:"approval,omitempty"`
+	Retry          *ActionRequest `json:"retry,omitempty"`
+	Expedite       *ActionRequest `json:"expedite,omitempty"`
+	// Recheck is the latest recorded recheck; pending while newer than
+	// completedAt.
+	Recheck *RecheckRequest `json:"recheck,omitempty"`
+	// Recheckable marks a finding handed off because no repository was
+	// identified: the one hand-off a recheck applies to. The reason lives in
+	// a status condition the wire does not carry, so the server decides.
+	Recheckable     bool           `json:"recheckable,omitempty"`
 	Phase           string         `json:"phase,omitempty"`
 	PhaseTimes      []PhaseTime    `json:"phaseTimes,omitempty"`
 	FirstObservedAt string         `json:"firstObservedAt,omitempty"`
@@ -197,6 +204,14 @@ type Approval struct {
 type ActionRequest struct {
 	By string `json:"by"`
 	At string `json:"at"`
+}
+
+// RecheckRequest is a recorded recheck, and the repository it named, if any
+// ("owner/name").
+type RecheckRequest struct {
+	By         string `json:"by"`
+	At         string `json:"at"`
+	Repository string `json:"repository,omitempty"`
 }
 
 // PhaseTime is one phase-entry log record.
@@ -855,6 +870,13 @@ func projectFinding(f *v1alpha1.Finding, verbs []string) Finding {
 	if spec.Expedite != nil {
 		out.Expedite = &ActionRequest{By: spec.Expedite.By, At: stamp(spec.Expedite.At)}
 	}
+	if rc := spec.Recheck; rc != nil {
+		out.Recheck = &RecheckRequest{By: rc.By, At: stamp(rc.At)}
+		if rc.Repository != nil {
+			out.Recheck.Repository = rc.Repository.Name
+		}
+	}
+	out.Recheckable = v1alpha1.Recheckable(f)
 	for _, pt := range st.PhaseTimes {
 		out.PhaseTimes = append(out.PhaseTimes, PhaseTime{Phase: string(pt.Phase), At: stamp(pt.At)})
 	}

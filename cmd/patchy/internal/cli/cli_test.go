@@ -6,6 +6,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -174,6 +175,88 @@ func TestActionApplies(t *testing.T) {
 			}
 			if tc.wantApplied != nil {
 				tc.wantApplied(t, h.finding(t, tc.finding.Name))
+			}
+		})
+	}
+}
+
+// noRepoHandOff marks a finding handed off by the gate for want of a
+// repository, an hour ago.
+func noRepoHandOff(f *v1alpha1.Finding) {
+	done := metav1.NewTime(time.Now().Add(-time.Hour))
+	f.Status.CompletedAt = &done
+	f.Status.Conditions = []metav1.Condition{{
+		Type: v1alpha1.ConditionForgeResolved, Status: metav1.ConditionFalse,
+		Reason: v1alpha1.ReasonNoRepository, LastTransitionTime: done,
+	}}
+}
+
+func TestRecheckAction(t *testing.T) {
+	cases := []struct {
+		name       string
+		flags      actionFlags
+		names      []string
+		wantErr    bool
+		wantUsage  bool
+		wantOut    string
+		wantRepo   string
+		wantRecord bool
+	}{
+		{
+			name: "bare recheck", names: []string{"fnd-1"},
+			wantOut: "fnd-1 rechecked", wantRecord: true,
+		},
+		{
+			name: "naming a repository", names: []string{"fnd-1"},
+			flags:   actionFlags{repository: "acme/infra"},
+			wantOut: "fnd-1 rechecked", wantRecord: true, wantRepo: "https://github.com/acme/infra",
+		},
+		{
+			name: "a malformed repository is a usage error", names: []string{"fnd-1"},
+			flags:   actionFlags{repository: "acme"},
+			wantErr: true, wantUsage: true,
+		},
+		{
+			name: "one repository for several findings is refused", names: []string{"fnd-1", "fnd-2"},
+			flags:   actionFlags{repository: "acme/infra"},
+			wantErr: true, wantUsage: true,
+		},
+		{
+			name:    "one repository for a selector is refused",
+			flags:   actionFlags{repository: "acme/infra", selector: "a=b"},
+			wantErr: true, wantUsage: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, testFinding("fnd-1", v1alpha1.PhaseHandedOff, noRepoHandOff))
+			f := tc.flags
+			err := runAction(t.Context(), h.opts, &f, action.VerbRecheck, "finding", tc.names)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if tc.wantUsage && exitCode(err) != exitCode(errUsage(errors.New("x"))) {
+				t.Errorf("exit code %d for %v, want the usage code", exitCode(err), err)
+			}
+			if tc.wantOut != "" && !strings.Contains(h.out.String(), tc.wantOut) {
+				t.Errorf("stdout = %q, want it to contain %q", h.out.String(), tc.wantOut)
+			}
+			rc := h.finding(t, "fnd-1").Spec.Recheck
+			if (rc != nil) != tc.wantRecord {
+				t.Fatalf("spec.recheck = %+v, want recorded %v", rc, tc.wantRecord)
+			}
+			if rc == nil {
+				return
+			}
+			if rc.By != "op@acme.test" {
+				t.Errorf("recheck.by = %q, want the reviewed identity", rc.By)
+			}
+			got := ""
+			if rc.Repository != nil {
+				got = rc.Repository.URL
+			}
+			if got != tc.wantRepo {
+				t.Errorf("recheck.repository = %q, want %q", got, tc.wantRepo)
 			}
 		})
 	}
@@ -583,6 +666,7 @@ func TestPast(t *testing.T) {
 		action.VerbResume:   "resumed",
 		action.VerbSuspend:  "suspended",
 		action.VerbExpedite: "expedited",
+		action.VerbRecheck:  "rechecked",
 	} {
 		if got := past(verb); got != want {
 			t.Errorf("past(%q) = %q, want %q", verb, got, want)

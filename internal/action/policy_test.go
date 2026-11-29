@@ -28,6 +28,7 @@ var verbGatedFields = map[string]string{
 	"approval": "approve",
 	"retry":    "retry",
 	"expedite": "expedite",
+	"recheck":  "recheck",
 }
 
 // freeFields may change with plain update and need no verb. Relationship edges

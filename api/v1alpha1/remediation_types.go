@@ -62,7 +62,9 @@ type RemediationStatus struct {
 	// JobRef locates the agent Job in the agents namespace.
 	// +optional
 	JobRef *JobReference `json:"jobRef,omitempty"`
-	// Stage is the agent accounting for the run.
+	// Stage is the agent accounting for the run. It is recorded as soon as
+	// the Job's result is collected, before the push and the pull request,
+	// so a run whose pull request is still to open already shows its cost.
 	// +optional
 	Stage *StageResult `json:"stage,omitempty"`
 	// Success reports whether the agent produced a fix.
@@ -85,6 +87,10 @@ type RemediationStatus struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=65536
 	Report string `json:"report,omitempty"`
+	// RateLimit is set while the push or the pull request waits for a
+	// GitHub rate limit, and cleared once the run's outcome is recorded.
+	// +optional
+	RateLimit *RateLimitHold `json:"rateLimit,omitempty"`
 	// Conditions of the run (Complete, RolledUp*).
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`

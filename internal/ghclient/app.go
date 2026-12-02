@@ -96,7 +96,7 @@ func (a *App) clientFor(id int64) (*Client, error) {
 		return c, nil
 	}
 	tr := ghinstallation.NewFromAppsTransport(a.atr, id)
-	gh, err := newGitHub(tr, a.baseURL)
+	gh, err := newGitHub(newPacedTransport(tr, installationKey(a.atr.BaseURL, id)), a.baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("ghclient: installation client %d: %w", id, err)
 	}
@@ -191,6 +191,9 @@ func (a *App) ScopedToken(ctx context.Context, repo Repo, perms TokenPerms) (str
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("ghclient: scoped token for %s: %w", repo, err)
 	}
+	// A client built on this token acts as the installation, so it must
+	// share the installation's rate-limit state.
+	rememberScoped(tok.GetToken(), installationKey(a.atr.BaseURL, id), tok.GetExpiresAt().Time, time.Now())
 	return tok.GetToken(), tok.GetExpiresAt().Time, nil
 }
 

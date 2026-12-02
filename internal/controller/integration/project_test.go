@@ -5,6 +5,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/google/go-github/v93/github"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -36,6 +38,7 @@ type fakeTracker struct {
 	dismissed     []int
 	resolved      []string // ResolveSecretAlert calls, "number/resolution"
 	bodyEdits     int
+	createErr     error // returned by Create while set
 }
 
 func newFakeTracker() *fakeTracker {
@@ -49,6 +52,9 @@ func newFakeTracker() *fakeTracker {
 func (f *fakeTracker) Create(
 	_ context.Context, repo ghclient.Repo, req ghclient.IssueRequest,
 ) (*ghclient.Issue, error) {
+	if f.createErr != nil {
+		return nil, f.createErr
+	}
 	n := f.nextNumber
 	f.nextNumber++
 	is := &ghclient.Issue{Repo: repo, Number: n, Title: req.Title, Body: req.Body, State: "open", Labels: req.Labels}
@@ -209,6 +215,69 @@ func TestProjectCreatesIssue(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("labels = %v, want security-finding: opened", is.Labels)
+	}
+}
+
+// TestProjectRateLimitedRequeuesAtDeadline covers a tracking issue held by
+// a GitHub rate limit: the reconcile requeues for when the limit lifts
+// instead of returning the error onto the work queue's backoff, records a
+// RateLimited event, and the retry opens the issue.
+func TestProjectRateLimitedRequeuesAtDeadline(t *testing.T) {
+	tracker := newFakeTracker()
+	tracker.createErr = fmt.Errorf("ghclient: create issue: %w",
+		&ghclient.RateLimitedError{Until: time.Now().Add(30 * time.Minute), Reason: ghclient.ReasonSecondary})
+	r, c := newProjector(t, tracker, testIntegration(), projectable(v1alpha1.PhaseOpened))
+	recorder := events.NewFakeRecorder(4)
+	r.Events = recorder
+
+	res, err := r.Reconcile(t.Context(), ctrl.Request{Namespace: "patchy", Name: "finding-aa-1"})
+	if err != nil {
+		t.Fatalf("Reconcile() error = %v, want the rate limit absorbed into a requeue", err)
+	}
+	if res.RequeueAfter <= 0 || res.RequeueAfter > 31*time.Minute {
+		t.Errorf("RequeueAfter = %v, want no later than the deadline plus jitter (31m)", res.RequeueAfter)
+	}
+	select {
+	case ev := <-recorder.Events:
+		if !strings.Contains(ev, v1alpha1.ReasonRateLimited) {
+			t.Errorf("event = %q, want reason %s", ev, v1alpha1.ReasonRateLimited)
+		}
+	default:
+		t.Error("no RateLimited event recorded")
+	}
+	held := get(t, c, "finding-aa-1")
+	if held.Status.Tracking != nil {
+		t.Fatalf("tracking = %+v, want none while rate limited", held.Status.Tracking)
+	}
+	if h := held.Status.RateLimit; h == nil || h.Reason != ghclient.ReasonSecondary || h.Operation != opOpenIssue {
+		t.Fatalf("rateLimit = %+v, want a secondary hold on opening the tracking issue", h)
+	}
+
+	// The requeue the status write causes must not write it again.
+	reconcileFinding(t, r)
+	if again := get(t, c, "finding-aa-1"); again.ResourceVersion != held.ResourceVersion {
+		t.Errorf("resourceVersion %s -> %s, want no second write while the wait is unchanged",
+			held.ResourceVersion, again.ResourceVersion)
+	}
+
+	tracker.createErr = nil
+	reconcileFinding(t, r)
+	f := get(t, c, "finding-aa-1")
+	if f.Status.Tracking == nil || f.Status.Tracking.IssueNumber != 7 {
+		t.Errorf("tracking = %+v after the limit lifts, want issue 7 linked", f.Status.Tracking)
+	}
+	if f.Status.RateLimit != nil {
+		t.Errorf("rateLimit = %+v after the limit lifts, want cleared", f.Status.RateLimit)
+	}
+}
+
+// TestProjectOtherErrorsStillFail checks only rate limits are absorbed.
+func TestProjectOtherErrorsStillFail(t *testing.T) {
+	tracker := newFakeTracker()
+	tracker.createErr = errors.New("boom")
+	r, _ := newProjector(t, tracker, testIntegration(), projectable(v1alpha1.PhaseOpened))
+	if _, err := r.Reconcile(t.Context(), ctrl.Request{Namespace: "patchy", Name: "finding-aa-1"}); err == nil {
+		t.Error("Reconcile() error = nil, want the create failure returned")
 	}
 }
 

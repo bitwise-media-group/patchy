@@ -5,6 +5,7 @@ package remediation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -25,6 +27,7 @@ import (
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/internal/agentresult"
 	"github.com/bitwise-media-group/patchy/internal/envelope"
+	"github.com/bitwise-media-group/patchy/internal/ghclient"
 	"github.com/bitwise-media-group/patchy/internal/jobs"
 	"github.com/bitwise-media-group/patchy/internal/report"
 	"github.com/bitwise-media-group/patchy/internal/runarchive"
@@ -334,8 +337,110 @@ func (r *RemediationReconciler) collect(ctx context.Context, rem *v1alpha1.Remed
 	case !result.Success:
 		return ctrl.Result{}, r.handOff(ctx, rem, result, transcript)
 	default:
-		return ctrl.Result{}, r.succeed(ctx, rem, result, transcript)
+		// The run's cost, report and transcript are known now. Recording
+		// them before the forge writes lets the status page show them while
+		// the push or the pull request is still to happen, which can take an
+		// hour when GitHub rate limits the installation.
+		if err := r.recordResult(ctx, rem, result, transcript); err != nil {
+			return ctrl.Result{}, err
+		}
+		err := r.succeed(ctx, rem, result, transcript)
+		if limit, limited := ghclient.LimitOf(err, time.Now()); limited {
+			// The push or the PR waits for the limit to lift, then retries
+			// the whole collect, which is safe to repeat. Requeuing at the
+			// deadline, not on the work queue's backoff, means it neither
+			// spins while the limit holds nor idles long after it lifts.
+			after, _ := ghclient.RequeueAfter(err, time.Now())
+			r.rateLimited(ctx, rem, err, limit, after)
+			return ctrl.Result{RequeueAfter: after}, nil
+		}
+		return ctrl.Result{}, err
 	}
+}
+
+// recordResult writes the collected run's accounting, report and transcript
+// onto the Remediation while it is still Running, ahead of the push and the
+// pull request. It writes once: a later pass (after a rate limit or a failed
+// push) finds the result recorded and leaves it, so the status write does
+// not requeue the run in a loop. The run settles, and the rollups count it,
+// only when stampChild records the outcome.
+func (r *RemediationReconciler) recordResult(
+	ctx context.Context, rem *v1alpha1.Remediation, result *envelope.Remediation,
+	transcript *runarchive.Record,
+) error {
+	if rem.Status.Stage != nil {
+		return nil
+	}
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var cur v1alpha1.Remediation
+		if err := r.Get(ctx, client.ObjectKeyFromObject(rem), &cur); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		if cur.Status.Stage != nil || cur.Status.Phase != v1alpha1.RunRunning {
+			return nil
+		}
+		cur.Status.Stage = agentresult.FromStage(&result.Stage)
+		transcript.Apply(cur.Status.Stage, &cur.Status.Conditions, cur.Generation)
+		cur.Status.Report = agentresult.TruncateReport(result.ReportMarkdown)
+		cur.Status.Confidence = agentresult.FormatConfidence(result.Confidence)
+		return r.Status().Update(ctx, &cur)
+	})
+}
+
+// The forge writes a remediation can wait on, as RateLimitHold operations.
+const (
+	opPush        = "push the fix"
+	opPullRequest = "open the pull request"
+)
+
+// forgeStepError tags a succeed error with the forge write it came from.
+type forgeStepError struct {
+	op  string
+	err error
+}
+
+func (e *forgeStepError) Error() string { return e.err.Error() }
+func (e *forgeStepError) Unwrap() error { return e.err }
+
+// rateLimited records on the Remediation that its forge writes are waiting
+// for a GitHub rate limit (status.rateLimit and an event), so a finished
+// run whose pull request is held does not look like a hung Running one. It
+// is best-effort: the requeue happens either way.
+func (r *RemediationReconciler) rateLimited(
+	ctx context.Context, rem *v1alpha1.Remediation, cause error, limit ghclient.RateLimitedError,
+	after time.Duration,
+) {
+	op := opPullRequest
+	if step, ok := errors.AsType[*forgeStepError](cause); ok {
+		op = step.op
+	}
+	if r.Log != nil {
+		r.Log.LogAttrs(ctx, slog.LevelInfo, "remediation forge writes rate limited",
+			slog.String("remediation", rem.Name), slog.String("operation", op),
+			slog.Duration("retry_after", after), slog.String("error", cause.Error()))
+	}
+	if r.Events != nil {
+		r.Events.Eventf(rem, nil, corev1.EventTypeNormal, v1alpha1.ReasonRateLimited, "ForgeWrite",
+			"GitHub %s rate limit; will %s at %s: %v", limit.Reason, op,
+			time.Now().Add(after).UTC().Format(time.RFC3339), cause)
+	}
+	hold := v1alpha1.RateLimitHold{Until: metav1.NewTime(limit.Until), Reason: limit.Reason, Operation: op}
+	// Every status write requeues the Remediation (its watch has no
+	// predicate), so the hold is rewritten only when the wait changes.
+	if v1alpha1.SameRateLimitHold(rem.Status.RateLimit, &hold) {
+		return
+	}
+	_ = retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var cur v1alpha1.Remediation
+		if err := r.Get(ctx, client.ObjectKeyFromObject(rem), &cur); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		if v1alpha1.SameRateLimitHold(cur.Status.RateLimit, &hold) {
+			return nil
+		}
+		cur.Status.RateLimit = &hold
+		return r.Status().Update(ctx, &cur)
+	})
 }
 
 // collector is the transcript and archive policy for collected runs.
@@ -400,7 +505,7 @@ func (r *RemediationReconciler) succeed(
 	branch := "patchy/" + fnd.Name
 	commit, err := r.Forge.Push(ctx, rem.Namespace, fnd.Spec.Repository.URL, branch, result.Changeset)
 	if err != nil {
-		return fmt.Errorf("push remediation branch: %w", err)
+		return &forgeStepError{op: opPush, err: fmt.Errorf("push remediation branch: %w", err)}
 	}
 
 	issueNumber := 0
@@ -417,7 +522,7 @@ func (r *RemediationReconciler) succeed(
 	number, url, err := r.Forge.EnsurePR(ctx, rem.Namespace, fnd.Spec.Repository.URL, branch,
 		templates.FindingIssueTitle(&fnd), body)
 	if err != nil {
-		return fmt.Errorf("open remediation PR: %w", err)
+		return &forgeStepError{op: opPullRequest, err: fmt.Errorf("open remediation PR: %w", err)}
 	}
 	// Link the archive to what it became. Best-effort: the PR is open, and
 	// the archive already holds the change itself.
@@ -545,6 +650,7 @@ func (r *RemediationReconciler) stampChild(
 			return client.IgnoreNotFound(err)
 		}
 		cur.Status.Phase = phase
+		cur.Status.RateLimit = nil
 		cur.Status.Stage = agentresult.FromStage(&result.Stage)
 		transcript.Apply(cur.Status.Stage, &cur.Status.Conditions, cur.Generation)
 		cur.Status.Report = agentresult.TruncateReport(result.ReportMarkdown)

@@ -793,6 +793,36 @@ spec:
                 required:
                 - number
                 type: object
+              rateLimit:
+                description: |-
+                  RateLimit is set while the finding's tracking issue or alert
+                  write-back waits for a GitHub rate limit, and cleared once a
+                  projection pass gets through (integration).
+                properties:
+                  operation:
+                    description: |-
+                      Operation is what is waiting, as a verb phrase ("open the tracking
+                      issue", "open the pull request").
+                    type: string
+                  reason:
+                    description: |-
+                      Reason is the kind of limit: secondary (GitHub's content-creation
+                      limit), primary (the hourly request budget) or paced (the
+                      controller's own pacing of the requests that create content).
+                    enum:
+                    - secondary
+                    - primary
+                    - paced
+                    type: string
+                  until:
+                    description: Until is when the limit lifts and the controller
+                      retries.
+                    format: date-time
+                    type: string
+                required:
+                - reason
+                - until
+                type: object
               remediation:
                 description: Remediation summarizes the latest Remediation child (remediation).
                 properties:

@@ -1,6 +1,6 @@
 // Formatting helpers. Absent figures render as a dash, never as false zeros.
 
-import type { HoldReason, Level, Phase, Recommendation, Usage } from "./types";
+import type { HoldReason, Level, Phase, RateLimit, Recommendation, Usage } from "./types";
 
 export const DASH = "–";
 
@@ -100,6 +100,24 @@ export function formatIn(iso?: string, now = Date.now()): string {
   const h = Math.round(m / 60);
   if (h < 48) return `in ${h}h`;
   return `in ${Math.round(h / 24)}d`;
+}
+
+// RATE_LIMIT_TITLES names what is holding a GitHub write back.
+const RATE_LIMIT_TITLES: Record<RateLimit["reason"], string> = {
+  secondary: "GitHub's secondary rate limit",
+  primary: "GitHub's hourly request limit",
+  paced: "patchy's pacing of GitHub writes",
+};
+
+// rateLimitText describes a held GitHub write: "Held by GitHub's secondary
+// rate limit. patchy will open the pull request at 21 Jul 2026, 09:31 (in
+// 40m)." A deadline already past reads "shortly".
+export function rateLimitText(hold: RateLimit, now = Date.now()): string {
+  const by = RATE_LIMIT_TITLES[hold.reason] ?? "a GitHub rate limit";
+  const what = hold.operation ?? "retry";
+  const t = new Date(hold.until).getTime();
+  if (Number.isNaN(t) || t <= now) return `Held by ${by}. patchy will ${what} shortly.`;
+  return `Held by ${by}. patchy will ${what} at ${formatDate(hold.until)} (${formatIn(hold.until, now)}).`;
 }
 
 // formatConfidence renders the CRD's decimal string ("0.93") as "93%".

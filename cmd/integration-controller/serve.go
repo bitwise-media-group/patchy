@@ -19,6 +19,7 @@ import (
 	"github.com/bitwise-media-group/patchy/internal/cli"
 	"github.com/bitwise-media-group/patchy/internal/controller/integration"
 	"github.com/bitwise-media-group/patchy/internal/forge"
+	"github.com/bitwise-media-group/patchy/internal/ghclient"
 	"github.com/bitwise-media-group/patchy/internal/kube"
 	"github.com/bitwise-media-group/patchy/internal/repoaccess"
 	"github.com/bitwise-media-group/patchy/internal/telemetry"
@@ -50,6 +51,12 @@ func newServeCmd(opts *cli.Options) *cobra.Command {
 			"(empty disables them)")
 	f.String("status-server-service-account", "patchy-status-server",
 		"ServiceAccount (in --namespace) whose projected token the internal endpoints accept")
+	f.Duration("github-write-interval", ghclient.DefaultWritePace.Interval,
+		"least time between two GitHub requests that create content (POST, PATCH, PUT, DELETE) "+
+			"from one App installation or token; 0 disables the spacing")
+	f.Int("github-writes-per-hour", ghclient.DefaultWritePace.PerHour,
+		"most GitHub requests that create content from one App installation or token in any hour; "+
+			"0 disables the cap")
 	f.Duration("backfill-request-ttl", integration.DefaultBackfillTTL,
 		"how long a finished or undecided BackfillRequest is kept; must outlast the status server's "+
 			"--repository-backfill-cooldown")
@@ -111,6 +118,13 @@ func serve(ctx context.Context, opts *cli.Options) error {
 	if namespace == "" {
 		return errors.New("namespace is required (--namespace or POD_NAMESPACE)")
 	}
+	pace := ghclient.WritePace{
+		Interval: opts.Duration("github-write-interval"), PerHour: opts.Int("github-writes-per-hour"),
+	}
+	if err := pace.Validate(); err != nil {
+		return err
+	}
+	ghclient.SetWritePace(pace)
 
 	mgr, err := kube.NewManager(kube.Options{
 		Kubeconfig:              opts.String("kubeconfig"),
@@ -169,7 +183,8 @@ func serve(ctx context.Context, opts *cli.Options) error {
 	}
 	fp := &integration.FindingReconciler{
 		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Creds: creds, Namespace: namespace,
-		Concurrency: opts.Int("projection-concurrency"), Log: log,
+		Concurrency: opts.Int("projection-concurrency"),
+		Events:      mgr.GetEventRecorder("integration-controller"), Log: log,
 	}
 	if err := fp.SetupWithManager(mgr); err != nil {
 		return err

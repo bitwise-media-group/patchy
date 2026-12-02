@@ -319,12 +319,44 @@ spec:
               pushedCommit:
                 description: PushedCommit is the SHA of the pushed commit.
                 type: string
+              rateLimit:
+                description: |-
+                  RateLimit is set while the push or the pull request waits for a
+                  GitHub rate limit, and cleared once the run's outcome is recorded.
+                properties:
+                  operation:
+                    description: |-
+                      Operation is what is waiting, as a verb phrase ("open the tracking
+                      issue", "open the pull request").
+                    type: string
+                  reason:
+                    description: |-
+                      Reason is the kind of limit: secondary (GitHub's content-creation
+                      limit), primary (the hourly request budget) or paced (the
+                      controller's own pacing of the requests that create content).
+                    enum:
+                    - secondary
+                    - primary
+                    - paced
+                    type: string
+                  until:
+                    description: Until is when the limit lifts and the controller
+                      retries.
+                    format: date-time
+                    type: string
+                required:
+                - reason
+                - until
+                type: object
               report:
                 description: Report is the full remediation report markdown.
                 maxLength: 65536
                 type: string
               stage:
-                description: Stage is the agent accounting for the run.
+                description: |-
+                  Stage is the agent accounting for the run. It is recorded as soon as
+                  the Job's result is collected, before the push and the pull request,
+                  so a run whose pull request is still to open already shows its cost.
                 properties:
                   archive:
                     description: |-

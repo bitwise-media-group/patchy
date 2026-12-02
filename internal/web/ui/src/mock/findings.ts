@@ -309,6 +309,99 @@ const findings: Finding[] = [
     activeRun: { kind: "remediation", name: "gh-cs-gh-claude-e19c44-rem-1" },
   },
   {
+    // Remediating, with its pull request held by a GitHub rate limit: the run
+    // is collected (cost, report and transcript are recorded) and the
+    // installation's block also holds the tracking issue's update.
+    name: "gh-cs-evolve-5c18f4",
+    createdAt: "2026-07-20T16:12:40Z",
+    integration: "github-bitwise",
+    source: "github-code-scanning",
+    repository: {
+      type: "github",
+      url: "https://github.com/bitwise-media-group/evolve",
+      name: "bitwise-media-group/evolve",
+      defaultBranch: "main",
+    },
+    advisories: ["CWE-22"],
+    ruleID: "go/path-injection",
+    title: "Path traversal in workspace upload extraction",
+    description:
+      "Archive entries are joined onto the workspace root without cleaning. An entry named " +
+      "`../../etc/cron.d/x` writes outside the workspace.",
+    severity: "high",
+    alerts: [
+      {
+        id: "alerts/118",
+        url: "https://github.com/bitwise-media-group/evolve/security/code-scanning/118",
+        locations: [
+          {
+            path: "internal/workspace/extract.go",
+            startLine: 47,
+            snippet: "dst := filepath.Join(root, hdr.Name)",
+          },
+        ],
+      },
+    ],
+    phase: "Remediating",
+    phaseTimes: [
+      { phase: "Opened", at: "2026-07-20T16:12:40Z" },
+      { phase: "Enhanced", at: "2026-07-20T17:14:02Z" },
+      { phase: "Investigating", at: "2026-07-20T17:16:31Z" },
+      { phase: "Queued", at: "2026-07-20T17:39:55Z" },
+      { phase: "Remediating", at: "2026-07-21T08:02:18Z" },
+    ],
+    firstObservedAt: "2026-07-20T16:12:40Z",
+    tracking: { issueNumber: 611, url: "https://github.com/bitwise-media-group/evolve/issues/611", state: "open" },
+    rateLimit: { until: "2026-07-21T09:31:12Z", reason: "secondary", operation: "update the tracking issue" },
+    owners: ["platform"],
+    priority: "high",
+    investigation: {
+      name: "gh-cs-evolve-5c18f4-inv-1",
+      attempt: 1,
+      outcome: "ok",
+      recommendation: "remediate",
+      confidence: "0.91",
+      exploitability: "high",
+      likelihood: "medium",
+      impact: "high",
+      completedAt: "2026-07-20T17:39:55Z",
+    },
+    remediation: {
+      name: "gh-cs-evolve-5c18f4-rem-1",
+      attempt: 1,
+      transcript: { turns: 7 },
+      report:
+        "## Change\n\nEntries are cleaned and checked against the workspace root before extraction " +
+        "(`internal/workspace/extract.go`); an entry that escapes it fails the upload.\n\n## Verification\n\n" +
+        "Added a regression test with a `../` entry; the extraction now rejects it. Full test suite passes.",
+      harness: "claude-code",
+      model: "claude-sonnet-5",
+      numTurns: 29,
+      budget: {
+        estimated: { maxTurns: 30, tokenBudget: 14_000 },
+        grantedMaxTurns: 80,
+        grantedTokenBudget: 400_000,
+      },
+      usage: {
+        inputTokens: 48_200,
+        outputTokens: 11_300,
+        cacheReadTokens: 702_000,
+        cacheCreationTokens: 41_900,
+        costMicroUSD: 2_140_000,
+      },
+      rateLimit: { until: "2026-07-21T09:31:12Z", reason: "secondary", operation: "open the pull request" },
+    },
+    attempts: { investigation: 1, remediation: 1 },
+    activeRun: { kind: "remediation", name: "gh-cs-evolve-5c18f4-rem-1" },
+    totalUsage: {
+      inputTokens: 91_700,
+      outputTokens: 19_800,
+      cacheReadTokens: 1_266_000,
+      cacheCreationTokens: 77_400,
+      costMicroUSD: 3_820_000,
+    },
+  },
+  {
     name: "gh-cs-dke-podcast-7d01b3",
     createdAt: "2026-07-15T11:47:56Z",
     integration: "github-bitwise",

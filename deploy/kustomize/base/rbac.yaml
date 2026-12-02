@@ -83,6 +83,12 @@ rules:
     - apiGroups: [""]
       resources: [events]
       verbs: [create, patch]
+    # The RateLimited event on a Finding whose projection waits for a GitHub
+    # rate limit (events.k8s.io/v1, the API controller-runtime's recorder
+    # writes).
+    - apiGroups: [events.k8s.io]
+      resources: [events]
+      verbs: [create, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -338,8 +344,10 @@ rules:
     - apiGroups: [""]
       resources: [events]
       verbs: [create, patch]
-    # The Warning event an abandoned run archive raises on the run
-    # (events.k8s.io/v1, the API controller-runtime's recorder writes).
+    # The Warning event an abandoned run archive raises on the run, and the
+    # RateLimited event on a Remediation whose pull request waits for a
+    # GitHub rate limit (events.k8s.io/v1, the API controller-runtime's
+    # recorder writes).
     - apiGroups: [events.k8s.io]
       resources: [events]
       verbs: [create, patch]

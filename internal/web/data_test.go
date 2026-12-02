@@ -70,6 +70,9 @@ func fullFinding() *v1alpha1.Finding {
 				Integration: "gh", IssueNumber: 7,
 				URL: "https://github.com/acme/orders/issues/7", State: "open",
 			},
+			RateLimit: &v1alpha1.RateLimitHold{
+				Until: done, Reason: "secondary", Operation: "update the tracking issue",
+			},
 			Owners: []string{"dev"},
 			Enrichments: []v1alpha1.Enrichment{
 				{Enhancer: "cmdb", Owners: []string{"team-a"}, Markdown: "owner: team-a", AppliedAt: at},
@@ -189,7 +192,7 @@ func TestFindingsPageProjection(t *testing.T) {
 	// carries it.
 	for _, key := range []string{
 		"description", "alerts", "overflowAlerts", "related", "approval",
-		"phaseTimes", "tracking", "enrichments", "totalUsage",
+		"phaseTimes", "tracking", "rateLimit", "enrichments", "totalUsage",
 	} {
 		if _, ok := f[key]; ok {
 			t.Errorf("finding summary JSON leaked detail field %q", key)
@@ -219,7 +222,7 @@ func TestBuildFindingDetailProjection(t *testing.T) {
 		"name", "createdAt", "integration", "source", "repository", "cloudResource",
 		"advisories", "ruleID",
 		"title", "description", "severity", "alerts", "overflowAlerts", "related", "suspend",
-		"approval", "phase", "phaseTimes", "firstObservedAt", "accumulateUntil", "tracking",
+		"approval", "phase", "phaseTimes", "firstObservedAt", "accumulateUntil", "tracking", "rateLimit",
 		"owners", "enrichments", "priority", "investigation", "remediation", "pullRequest",
 		"attempts", "activeRun", "lastFailureReason", "completedAt", "userActions",
 	} {
@@ -314,6 +317,57 @@ func TestBuildFindingDetailAttachesRunDetail(t *testing.T) {
 	}
 	if f.Investigation.Report != "" || f.Investigation.Usage != nil || f.TotalUsage != nil {
 		t.Errorf("run detail without children = %+v / total %+v, want empty", f.Investigation, f.TotalUsage)
+	}
+}
+
+// A remediation whose run is collected but whose pull request is still to
+// open (held by a rate limit) shows as the finding's remediation, with its
+// cost, report and the hold, before the finding has a summary for it.
+func TestBuildFindingDetailShowsInFlightRemediation(t *testing.T) {
+	fnd := fullFinding()
+	fnd.Status.Phase = v1alpha1.PhaseRemediating
+	fnd.Status.Remediation = nil
+	fnd.Status.PullRequest = nil
+	fnd.Status.ActiveRun = &v1alpha1.ActiveRun{Kind: v1alpha1.RunKindRemediation, Name: "gh-cs-orders-1-rem-2"}
+	until := metav1.NewTime(testClock.Add(40 * time.Minute))
+	rem := &v1alpha1.Remediation{
+		Name: "gh-cs-orders-1-rem-2", Namespace: "patchy",
+		Labels: map[string]string{v1alpha1.LabelFinding: "gh-cs-orders-1"},
+		Spec:   v1alpha1.RemediationSpec{Attempt: 2},
+		Status: v1alpha1.RemediationStatus{
+			Phase:  v1alpha1.RunRunning,
+			Report: "## Fix\n\nparameterised",
+			Stage: &v1alpha1.StageResult{
+				Outcome: "ok", Harness: "claude-code",
+				Usage: v1alpha1.UsageSummary{InputTokens: 400, OutputTokens: 80, CostUSD: "0.75"},
+			},
+			RateLimit: &v1alpha1.RateLimitHold{Until: until, Reason: "secondary", Operation: "open the pull request"},
+		},
+	}
+	s := testServer(t, fnd, rem)
+	f, err := s.buildFindingDetail(t.Context(), "gh-cs-orders-1", nil)
+	if err != nil {
+		t.Fatalf("buildFindingDetail: %v", err)
+	}
+	r := f.Remediation
+	if r == nil || r.Name != "gh-cs-orders-1-rem-2" || r.Attempt != 2 || r.CompletedAt != "" || r.Outcome != "" {
+		t.Fatalf("remediation = %+v, want the in-flight attempt 2 with no outcome yet", r)
+	}
+	if r.Usage == nil || r.Usage.CostMicroUSD != 750_000 || r.Report == "" {
+		t.Errorf("remediation usage %+v, report %q; want the recorded result", r.Usage, r.Report)
+	}
+	if r.RateLimit == nil || r.RateLimit.Operation != "open the pull request" || r.RateLimit.Until != stamp(until) {
+		t.Errorf("remediation rateLimit = %+v", r.RateLimit)
+	}
+
+	// Before the run is collected there is nothing recorded to show.
+	rem.Status.Stage = nil
+	s = testServer(t, fnd, rem)
+	if f, err = s.buildFindingDetail(t.Context(), "gh-cs-orders-1", nil); err != nil {
+		t.Fatalf("buildFindingDetail: %v", err)
+	}
+	if f.Remediation != nil {
+		t.Errorf("remediation = %+v before collection, want none", f.Remediation)
 	}
 }
 

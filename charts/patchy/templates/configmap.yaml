@@ -38,6 +38,8 @@ goes for :8080 (integration) and :9790 (source).
 {{- $_ := set $data "PATCHY_LISTEN_ADDR" ":8080" }}
 {{- $_ := set $data "PATCHY_ACCUMULATION_WINDOW" $own.accumulationWindow }}
 {{- $_ := set $data "PATCHY_PROJECTION_CONCURRENCY" $own.projectionConcurrency }}
+{{- $_ := set $data "PATCHY_GITHUB_WRITE_INTERVAL" $g.githubWriteInterval }}
+{{- $_ := set $data "PATCHY_GITHUB_WRITES_PER_HOUR" $g.githubWritesPerHour }}
 {{- if $.Values.statusServer.enabled }}
 {{/*
 The in-cluster repository-access endpoint the status server's "My
@@ -123,6 +125,8 @@ namespace.
 {{- $_ := set $data "PATCHY_INVESTIGATE_TOKEN_BUDGET" $.Values.agent.investigate.tokenBudget }}
 {{- else }}
 {{- $_ := set $data "PATCHY_MAX_CONCURRENT_REMEDIATIONS" $own.maxConcurrentRemediations }}
+{{- $_ := set $data "PATCHY_GITHUB_WRITE_INTERVAL" $g.githubWriteInterval }}
+{{- $_ := set $data "PATCHY_GITHUB_WRITES_PER_HOUR" $g.githubWritesPerHour }}
 {{- $_ := set $data "PATCHY_FINDING_TTL" $own.findingTTL }}
 {{- $_ := set $data "PATCHY_REMEDIATE_MODEL" $.Values.agent.remediate.model }}
 {{- $_ := set $data "PATCHY_REMEDIATE_TIMEOUT" $.Values.agent.remediate.timeout }}

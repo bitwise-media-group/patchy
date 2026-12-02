@@ -27,6 +27,8 @@ The [shared flags](index.md#shared-flags), plus:
 | --------------------------------- | -------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--accumulation-window`           | `PATCHY_ACCUMULATION_WINDOW`           | `1h`                   | How long alerts of one finding family accumulate into a single Finding                                                                                                                  |
 | `--projection-concurrency`        | `PATCHY_PROJECTION_CONCURRENCY`        | `2`                    | Findings projected to tracking issues in parallel (each projection may spend GitHub requests)                                                                                           |
+| `--github-write-interval`         | `PATCHY_GITHUB_WRITE_INTERVAL`         | `1s`                   | Least time between two GitHub requests that create content from one App installation or token; `0s` turns it off. See [GitHub rate limits](#github-rate-limits)                         |
+| `--github-writes-per-hour`        | `PATCHY_GITHUB_WRITES_PER_HOUR`        | `450`                  | Most GitHub requests that create content from one App installation or token in any hour; `0` turns it off                                                                               |
 | `--internal-addr`                 | `PATCHY_INTERNAL_ADDR`                 | none (off)             | Listen address of the in-cluster [repository-access](#the-repository-access-endpoint) and [GitHub-user](#the-github-user-endpoints) endpoints; the deployments use `:9792`              |
 | `--status-server-service-account` | `PATCHY_STATUS_SERVER_SERVICE_ACCOUNT` | `patchy-status-server` | The one ServiceAccount, in `--namespace`, whose token the internal endpoints accept                                                                                                     |
 | `--backfill-request-ttl`          | `PATCHY_BACKFILL_REQUEST_TTL`          | `168h`                 | How long a finished or undecided [BackfillRequest](../integrations/sources/github.md#the-manual-backfill) is kept. It must outlast the status server's `--repository-backfill-cooldown` |
@@ -118,6 +120,7 @@ or stores them.
 - **Projection**: a Finding reconciler renders each Finding to its tracking issue. That covers the templated body, the
   [projected labels](../concepts/issue-labels.md), enrichments and investigation reports as comments, and the issue's
   open or closed state. Projection is one-way only.
+- **GitHub rate limits**: see [below](#github-rate-limits).
 - **Human signals**: these are issue close (`→ HandedOff`), issue reopen (`Dismissed → HandedOff`), accepted `/approve`
   comments (recorded on `spec.approval`), and `pull_request` webhooks on `patchy/<finding>` branches. A merged pull
   request moves the finding `InReview → Remediated`. A pull request closed without merging moves it `→ Failed`.
@@ -132,3 +135,25 @@ or stores them.
   suspended or not `Ready` is held without spending an attempt; a failing walk retries up to five times, backing off
   from one minute to 30. Finished and undecided requests are deleted after `--backfill-request-ttl`. It needs `get`,
   `list`, `watch` and `delete` on `backfillrequests` and `update` on `backfillrequests/status`.
+
+## GitHub rate limits
+
+GitHub's
+[secondary rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#about-secondary-rate-limits)
+cap the requests that create content (issues, comments, labels, alert dismissals, pushes and pull requests) at about 80
+a minute and 500 an hour for one App installation or token. A breach blocks that installation for up to an hour, and the
+block stops every other write that shares it, such as remediation pull requests. patchy guards against this in two ways,
+here and in the [remediation-controller](remediation-controller.md):
+
+- **Pacing.** Every App installation or token a controller uses shares one pace across the whole process: at least
+  `--github-write-interval` between two writes, and at most `--github-writes-per-hour` in any hour. Reads are not paced.
+  A write whose turn is more than a minute away is not held: the finding is requeued for that turn instead. A bulk
+  import therefore becomes a steady trickle of issues rather than a burst. The pace applies in each controller
+  separately, so keep it under GitHub's guidance with room for the other one.
+- **Waiting out a limit.** When GitHub still reports a limit, its `Retry-After` (or, for the primary limit, the
+  `x-ratelimit-reset` time) is recorded for the installation. Until then the installation's requests fail inside the
+  process without reaching GitHub, and the finding is requeued for the moment the limit lifts, plus up to 30 seconds of
+  jitter so the waiting findings do not all retry at once. While it waits, the Finding's `status.rateLimit` says what is
+  held (opening or updating the tracking issue, or resolving the alerts), by which kind of limit, and `until` when; the
+  status page shows it on the finding's tracking-issue card. It is cleared once a projection pass gets through. Each
+  wait also records a `RateLimited` event (`kubectl describe finding <name>`).

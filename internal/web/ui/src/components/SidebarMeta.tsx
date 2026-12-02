@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { Finding } from "../types";
-import { DASH, formatDate } from "../format";
+import { DASH, formatDate, rateLimitText } from "../format";
 import { Icon } from "./icons";
 import { PullRequestCard } from "./PullRequest";
 import { ownerName, shortName } from "../rollups";
@@ -116,6 +116,7 @@ export function SidebarMeta({ finding }: { finding: Finding }) {
         ) : (
           <span class="text-faint">Not yet projected</span>
         )}
+        {finding.rateLimit ? <p class="mt-2 mb-0 text-[12.5px] text-amber">{rateLimitText(finding.rateLimit)}</p> : null}
       </Card>
 
       <Card title="Advisories">

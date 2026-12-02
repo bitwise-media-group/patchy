@@ -5,6 +5,7 @@ package remediation
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/internal/envelope"
+	"github.com/bitwise-media-group/patchy/internal/ghclient"
 	"github.com/bitwise-media-group/patchy/internal/jobs"
 	"github.com/bitwise-media-group/patchy/internal/kube"
 	"github.com/bitwise-media-group/patchy/internal/transcript"
@@ -429,6 +431,7 @@ type fakeForge struct {
 	pushed  []string // branches
 	prs     []string // branches
 	prCalls int
+	prErr   error // returned by EnsurePR while set
 }
 
 func (f *fakeForge) Push(_ context.Context, _, _, branch string, cs *envelope.Changeset) (string, error) {
@@ -441,6 +444,9 @@ func (f *fakeForge) Push(_ context.Context, _, _, branch string, cs *envelope.Ch
 
 func (f *fakeForge) EnsurePR(_ context.Context, _, _, branch, _, _ string) (int64, string, error) {
 	f.prCalls++
+	if f.prErr != nil {
+		return 0, "", f.prErr
+	}
 	f.prs = append(f.prs, branch)
 	return 11, "https://github.com/acme/orders/pull/11", nil
 }
@@ -554,6 +560,71 @@ func TestRemediationSuccessPushesAndOpensPR(t *testing.T) {
 	}
 	if rem.Status.Stage == nil || rem.Status.Stage.Usage.CostUSD != "3.500000" {
 		t.Errorf("stage = %+v, want cost 3.500000", rem.Status.Stage)
+	}
+}
+
+// TestRemediationRateLimitedPRRequeuesAtDeadline covers a pull request held
+// by a GitHub rate limit: the run's result is recorded before the forge
+// writes, the reconcile requeues at the deadline instead of erroring onto the
+// work queue's backoff, status.rateLimit says what waits and until when, and
+// the hold clears when the retry opens the PR.
+func TestRemediationRateLimitedPRRequeuesAtDeadline(t *testing.T) {
+	runner := &fakeCRRunner{done: true, events: crdRemediationEvent(true)}
+	fw := &fakeForge{prErr: fmt.Errorf("wrapped: %w",
+		&ghclient.RateLimitedError{Until: time.Now().Add(50 * time.Minute), Reason: ghclient.ReasonSecondary})}
+	r, c := newRemediation(t, runner, fw, runningRemediation()...)
+	req := ctrl.Request{Namespace: "patchy", Name: "finding-aa-1-rem-1"}
+	key := types.NamespacedName{Namespace: "patchy", Name: "finding-aa-1-rem-1"}
+
+	res, err := r.Reconcile(t.Context(), req)
+	if err != nil {
+		t.Fatalf("Reconcile() error = %v, want the rate limit absorbed into a requeue", err)
+	}
+	if res.RequeueAfter < 49*time.Minute || res.RequeueAfter > 51*time.Minute {
+		t.Errorf("RequeueAfter = %v, want about 50m (the deadline plus jitter)", res.RequeueAfter)
+	}
+	var rem v1alpha1.Remediation
+	if err := c.Get(t.Context(), key, &rem); err != nil {
+		t.Fatalf("Get remediation: %v", err)
+	}
+	hold := rem.Status.RateLimit
+	if hold == nil || hold.Reason != ghclient.ReasonSecondary || hold.Operation != opPullRequest ||
+		hold.Until.Before(&metav1.Time{Time: time.Now().Add(49 * time.Minute)}) {
+		t.Fatalf("rateLimit = %+v, want a secondary hold on opening the pull request, about 50m out", hold)
+	}
+	if rem.Status.Phase != v1alpha1.RunRunning {
+		t.Errorf("phase = %q, want still Running", rem.Status.Phase)
+	}
+	// The result is on the run already, so the status page can show it.
+	if rem.Status.Stage == nil || rem.Status.Stage.Usage.CostUSD != "3.500000" || rem.Status.Report == "" {
+		t.Errorf("stage = %+v, report %q; want the run's result recorded before the PR", rem.Status.Stage,
+			rem.Status.Report)
+	}
+	// The requeue the status write causes must not write again, or the
+	// wait would become a loop of status updates.
+	if _, err := r.Reconcile(t.Context(), req); err != nil {
+		t.Fatalf("second Reconcile() error = %v", err)
+	}
+	var again v1alpha1.Remediation
+	if err := c.Get(t.Context(), key, &again); err != nil {
+		t.Fatalf("Get remediation: %v", err)
+	}
+	if again.ResourceVersion != rem.ResourceVersion {
+		t.Errorf("resourceVersion %s -> %s, want no second status write while still limited",
+			rem.ResourceVersion, again.ResourceVersion)
+	}
+
+	fw.prErr = nil
+	remOnce(t, r, "finding-aa-1-rem-1")
+	if err := c.Get(t.Context(), key, &rem); err != nil {
+		t.Fatalf("Get remediation: %v", err)
+	}
+	if rem.Status.Phase != v1alpha1.RunComplete || rem.Status.PullRequest == nil {
+		t.Errorf("after the limit lifts: phase %q, PR %+v; want Complete with a PR",
+			rem.Status.Phase, rem.Status.PullRequest)
+	}
+	if rem.Status.RateLimit != nil {
+		t.Errorf("rateLimit = %+v, want cleared once the outcome is recorded", rem.Status.RateLimit)
 	}
 }
 

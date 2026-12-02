@@ -307,7 +307,9 @@
                 "logLevel",
                 "maxAttempts",
                 "priorityAgingInterval",
-                "priorityAgingCap"
+                "priorityAgingCap",
+                "githubWriteInterval",
+                "githubWritesPerHour"
             ],
             "properties": {
                 "logLevel": {
@@ -321,6 +323,13 @@
                     "$ref": "#/definitions/duration"
                 },
                 "priorityAgingCap": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "githubWriteInterval": {
+                    "$ref": "#/definitions/duration"
+                },
+                "githubWritesPerHour": {
                     "type": "integer",
                     "minimum": 0
                 },

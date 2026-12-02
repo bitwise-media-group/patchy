@@ -13,7 +13,7 @@ import (
 )
 
 // Rate-limit retry policy: at most maxAttempts tries per request in total,
-// never sleeping longer than maxWait before one retry.
+// retrying only when GitHub's advertised wait is at most maxWait.
 const (
 	maxAttempts = 3
 	maxWait     = 60 * time.Second
@@ -21,7 +21,8 @@ const (
 
 // retryTransport retries requests that GitHub rejected for rate limiting
 // (a 403/429 carrying Retry-After, or an exhausted x-ratelimit-remaining)
-// after waiting out the advertised delay. Everything else passes through
+// after waiting out the advertised delay, when that delay is short. A longer
+// one returns the rejection at once. Everything else passes through
 // untouched. A request whose body cannot be replayed (non-nil Body without
 // GetBody) is never retried.
 type retryTransport struct {
@@ -48,7 +49,10 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return resp, err
 		}
 		wait, limited := rateLimitWait(resp)
-		if !limited || attempt >= maxAttempts || !replayable(req) {
+		// A wait longer than maxWait (a secondary limit is usually tens of
+		// minutes) is not worth holding the caller for: the response goes
+		// back at once, and the paced transport above records the deadline.
+		if !limited || wait > maxWait || attempt >= maxAttempts || !replayable(req) {
 			return resp, nil
 		}
 		drain(resp)
@@ -74,20 +78,15 @@ func rateLimitWait(resp *http.Response) (time.Duration, bool) {
 	}
 	if s := resp.Header.Get("Retry-After"); s != "" {
 		if secs, err := strconv.Atoi(s); err == nil && secs >= 0 {
-			return capWait(time.Duration(secs) * time.Second), true
+			return time.Duration(secs) * time.Second, true
 		}
 	}
 	if resp.Header.Get("X-Ratelimit-Remaining") == "0" {
 		if epoch, err := strconv.ParseInt(resp.Header.Get("X-Ratelimit-Reset"), 10, 64); err == nil {
-			return capWait(time.Until(time.Unix(epoch, 0))), true
+			return max(0, time.Until(time.Unix(epoch, 0))), true
 		}
 	}
 	return 0, false
-}
-
-// capWait clamps a wait into [0, maxWait].
-func capWait(d time.Duration) time.Duration {
-	return max(0, min(d, maxWait))
 }
 
 // replayable reports whether the request can be sent again: bodyless, or

@@ -138,6 +138,16 @@ export interface TrackingStatus {
   state?: string;
 }
 
+// RateLimit is a GitHub write held by a rate limit (api RateLimitHold):
+// what waits, the kind of limit, and when patchy retries.
+export interface RateLimit {
+  until: string;
+  // secondary: GitHub's content-creation limit; primary: the hourly
+  // request budget; paced: patchy's own pacing of its writes.
+  reason: "secondary" | "primary" | "paced";
+  operation?: string; // a verb phrase: "open the pull request"
+}
+
 export interface Enrichment {
   enhancer: string;
   owners?: string[];
@@ -237,6 +247,8 @@ export interface RemediationDetail extends RemediationSummary {
   reportArchived?: boolean;
   // patchAvailable: the change is in the run archive as a `git am`-able patch.
   patchAvailable?: boolean;
+  // rateLimit: the push or the pull request is held by a GitHub rate limit.
+  rateLimit?: RateLimit;
 }
 
 // TranscriptSummary says whether a run has a captured conversation worth
@@ -355,6 +367,9 @@ export interface Finding extends FindingSummary {
   recheckable?: boolean;
   phaseTimes?: PhaseTime[];
   tracking?: TrackingStatus;
+  // rateLimit: the tracking issue or the alert write-back is held by a GitHub
+  // rate limit.
+  rateLimit?: RateLimit;
   enrichments?: Enrichment[];
   investigation?: InvestigationDetail;
   remediation?: RemediationDetail;

@@ -17,17 +17,32 @@ remediation-controller serve --namespace patchy \
 
 The [shared flags](index.md#shared-flags), plus:
 
-| Flag                               | Env                                     | Default          | Purpose                                                                      |
-| ---------------------------------- | --------------------------------------- | ---------------- | ---------------------------------------------------------------------------- |
-| `--max-attempts`                   | `PATCHY_MAX_ATTEMPTS`                   | `2`              | Remediation attempts per finding before it fails                             |
-| `--max-concurrent-remediations`    | `PATCHY_MAX_CONCURRENT_REMEDIATIONS`    | `1`              | Simultaneously running remediation Jobs                                      |
-| `--priority-aging-interval`        | `PATCHY_PRIORITY_AGING_INTERVAL`        | `24h`            | Wait per effective-priority point of aging boost                             |
-| `--priority-aging-cap`             | `PATCHY_PRIORITY_AGING_CAP`             | `25`             | Maximum aging boost                                                          |
-| `--priority-weight-severity`       | `PATCHY_PRIORITY_WEIGHT_SEVERITY`       | `0.3`            | Scheduling-priority weight of the scanner severity                           |
-| `--priority-weight-exploitability` | `PATCHY_PRIORITY_WEIGHT_EXPLOITABILITY` | `0.3`            | Weight of the assessed exploitability                                        |
-| `--priority-weight-likelihood`     | `PATCHY_PRIORITY_WEIGHT_LIKELIHOOD`     | `0.2`            | Weight of the assessed likelihood                                            |
-| `--priority-weight-impact`         | `PATCHY_PRIORITY_WEIGHT_IMPACT`         | `0.2`            | Weight of the assessed impact                                                |
-| `--finding-ttl`                    | `PATCHY_FINDING_TTL`                    | `336h` (14 days) | How long completed findings are kept before deletion; `0` keeps them forever |
+| Flag                               | Env                                     | Default          | Purpose                                                                                                          |
+| ---------------------------------- | --------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `--max-attempts`                   | `PATCHY_MAX_ATTEMPTS`                   | `2`              | Remediation attempts per finding before it fails                                                                 |
+| `--max-concurrent-remediations`    | `PATCHY_MAX_CONCURRENT_REMEDIATIONS`    | `1`              | Simultaneously running remediation Jobs                                                                          |
+| `--priority-aging-interval`        | `PATCHY_PRIORITY_AGING_INTERVAL`        | `24h`            | Wait per effective-priority point of aging boost                                                                 |
+| `--priority-aging-cap`             | `PATCHY_PRIORITY_AGING_CAP`             | `25`             | Maximum aging boost                                                                                              |
+| `--priority-weight-severity`       | `PATCHY_PRIORITY_WEIGHT_SEVERITY`       | `0.3`            | Scheduling-priority weight of the scanner severity                                                               |
+| `--priority-weight-exploitability` | `PATCHY_PRIORITY_WEIGHT_EXPLOITABILITY` | `0.3`            | Weight of the assessed exploitability                                                                            |
+| `--priority-weight-likelihood`     | `PATCHY_PRIORITY_WEIGHT_LIKELIHOOD`     | `0.2`            | Weight of the assessed likelihood                                                                                |
+| `--priority-weight-impact`         | `PATCHY_PRIORITY_WEIGHT_IMPACT`         | `0.2`            | Weight of the assessed impact                                                                                    |
+| `--finding-ttl`                    | `PATCHY_FINDING_TTL`                    | `336h` (14 days) | How long completed findings are kept before deletion; `0` keeps them forever                                     |
+| `--github-write-interval`          | `PATCHY_GITHUB_WRITE_INTERVAL`          | `1s`             | Least time between two GitHub requests that create content from one App installation or token; `0s` turns it off |
+| `--github-writes-per-hour`         | `PATCHY_GITHUB_WRITES_PER_HOUR`         | `450`            | Most GitHub requests that create content from one App installation or token in any hour; `0` turns it off        |
+
+The two GitHub write settings pace the branch push and the pull request the same way the integration-controller paces
+its issue writes; see [GitHub rate limits](integration-controller.md#github-rate-limits). When a push or pull request
+meets a rate limit, the Remediation stays `Running`, and its `status.rateLimit` says which write is held and `until`
+when; a `RateLimited` event records each wait too (`kubectl describe remediation <name>`). The controller retries at
+that time, and the hold is cleared once the run's outcome is recorded.
+
+The run's cost, report, transcript and archive links (the patch among them) are written to the Remediation as soon as
+the finished Job is collected, before the push and the pull request. So the status page's Remediation tab shows them
+while the pull request is still to open, marked "Opening pull request", with the hold's retry time when a rate limit
+holds it. The run only settles, and the rollups only count it, once its outcome is recorded. The result is read from the
+finished Job, so a block that outlasts `--job-ttl` (default `1h`; GitHub's blocks last up to an hour) fails the run as
+`aborted`. Raise `--job-ttl` a little if that matters to you.
 
 The four weights combine the investigation's ratings into the 0–100 scheduling priority the queue sorts on. By default
 the split is severity 30%, exploitability 30%, likelihood 20% and impact 20%.

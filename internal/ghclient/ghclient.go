@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/google/go-github/v93/github"
 )
@@ -82,10 +83,14 @@ func NewToken(token, baseURL string, opts ...Option) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	gh, err := newGitHub(newRetryTransport(proxy), baseURL, github.WithAuthToken(token))
+	// The identity key needs the resolved API root, which only the
+	// go-github client knows, so the paced transport is attached after.
+	paced := &pacedTransport{base: newRetryTransport(proxy)}
+	gh, err := newGitHub(paced, baseURL, github.WithAuthToken(token))
 	if err != nil {
 		return nil, fmt.Errorf("ghclient: token client: %w", err)
 	}
+	paced.id = identityFor(tokenKey(apiRoot(gh), token), time.Now())
 	return &Client{gh: gh, token: token}, nil
 }
 

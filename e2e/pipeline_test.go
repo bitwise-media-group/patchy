@@ -253,6 +253,10 @@ func (cl *cluster) controller(t *testing.T, name string, extra ...string) int {
 	}, extra...)
 
 	cmd := exec.Command(build(t, name), args...)
+	// fakegithub has no secondary rate limits, so the controllers' write
+	// pacing would only slow the suite (and skew the load tests). Binaries
+	// that do not bind these keys ignore them.
+	cmd.Env = append(os.Environ(), "PATCHY_GITHUB_WRITE_INTERVAL=0s", "PATCHY_GITHUB_WRITES_PER_HOUR=0")
 	var logs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &logs, &logs
 	if err := cmd.Start(); err != nil {

@@ -1,5 +1,5 @@
 import type { Finding } from "../types";
-import { DASH, formatDate } from "../format";
+import { DASH, formatDate, rateLimitText } from "../format";
 import { Icon } from "./icons";
 import { ArchiveLink } from "./ArchiveLink";
 import { Markdown } from "./Markdown";
@@ -11,6 +11,9 @@ import { Conversation } from "./Transcript";
 export function RemediationTab({ finding }: { finding: Finding }) {
   const rem = finding.remediation;
   const pr = finding.pullRequest;
+  // A collected run whose push and pull request are still to happen: its
+  // cost, report and transcript are recorded, but it has no outcome yet.
+  const inFlight = rem?.name !== undefined && finding.activeRun?.name === rem.name;
   return (
     <div class="pt-5 pb-2">
       {finding.phase === "Remediated" ? (
@@ -33,7 +36,9 @@ export function RemediationTab({ finding }: { finding: Finding }) {
             <div>
               <dt>Outcome</dt>
               <dd>
-                {rem.success === undefined ? (
+                {inFlight ? (
+                  <Pill tone="amber">Opening pull request</Pill>
+                ) : rem.success === undefined ? (
                   rem.outcome ?? DASH
                 ) : rem.success ? (
                   <Pill tone="green">{outcomeLabel(rem.outcome ?? "ok")}</Pill>
@@ -60,7 +65,13 @@ export function RemediationTab({ finding }: { finding: Finding }) {
         ) : (
           <p class="text-faint">No remediation run yet.</p>
         )}
-        {finding.activeRun ? (
+        {rem?.rateLimit ? (
+          <div class="ps-note">
+            <Icon name="clock" size={15} />
+            {rateLimitText(rem.rateLimit)}
+          </div>
+        ) : null}
+        {finding.activeRun && !inFlight ? (
           <p class="mt-3 inline-flex items-center gap-1.5 font-mono text-[12px] text-ink">
             <span class="ps-live-dot" /> {finding.activeRun.kind} <span class="ps-mono-tag">{finding.activeRun.name}</span> is
             running now.

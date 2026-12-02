@@ -37,6 +37,13 @@ data:
     # Findings projected to tracking issues in parallel; conservative because
     # every projection may spend GitHub API requests.
     PATCHY_PROJECTION_CONCURRENCY: "2"
+    # Pacing of the GitHub requests that create content, per App installation
+    # or token, in each controller that writes (integration and remediation).
+    # GitHub's secondary rate limits allow about 80 a minute and 500 an hour;
+    # a breach blocks the installation for up to an hour. "0s" / "0" turn
+    # each limit off.
+    PATCHY_GITHUB_WRITE_INTERVAL: 1s
+    PATCHY_GITHUB_WRITES_PER_HOUR: "450"
     # The in-cluster repository-access endpoint (POST
     # /internal/v1/repository-access) the status server's "My repositories"
     # page calls, and the GitHub-user endpoints (/internal/v1/github-user/*)

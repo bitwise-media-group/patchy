@@ -129,19 +129,22 @@ type Finding struct {
 	// Recheckable marks a finding handed off because no repository was
 	// identified: the one hand-off a recheck applies to. The reason lives in
 	// a status condition the wire does not carry, so the server decides.
-	Recheckable     bool           `json:"recheckable,omitempty"`
-	Phase           string         `json:"phase,omitempty"`
-	PhaseTimes      []PhaseTime    `json:"phaseTimes,omitempty"`
-	FirstObservedAt string         `json:"firstObservedAt,omitempty"`
-	AccumulateUntil string         `json:"accumulateUntil,omitempty"`
-	Tracking        *Tracking      `json:"tracking,omitempty"`
-	Owners          []string       `json:"owners,omitempty"`
-	Enrichments     []Enrichment   `json:"enrichments,omitempty"`
-	Priority        string         `json:"priority,omitempty"`
-	Investigation   *Investigation `json:"investigation,omitempty"`
-	Remediation     *Remediation   `json:"remediation,omitempty"`
-	PullRequest     *PullRequest   `json:"pullRequest,omitempty"`
-	Attempts        *Attempts      `json:"attempts,omitempty"`
+	Recheckable     bool        `json:"recheckable,omitempty"`
+	Phase           string      `json:"phase,omitempty"`
+	PhaseTimes      []PhaseTime `json:"phaseTimes,omitempty"`
+	FirstObservedAt string      `json:"firstObservedAt,omitempty"`
+	AccumulateUntil string      `json:"accumulateUntil,omitempty"`
+	Tracking        *Tracking   `json:"tracking,omitempty"`
+	// RateLimit is set while the tracking issue or the alert write-back
+	// waits for a GitHub rate limit.
+	RateLimit     *RateLimit     `json:"rateLimit,omitempty"`
+	Owners        []string       `json:"owners,omitempty"`
+	Enrichments   []Enrichment   `json:"enrichments,omitempty"`
+	Priority      string         `json:"priority,omitempty"`
+	Investigation *Investigation `json:"investigation,omitempty"`
+	Remediation   *Remediation   `json:"remediation,omitempty"`
+	PullRequest   *PullRequest   `json:"pullRequest,omitempty"`
+	Attempts      *Attempts      `json:"attempts,omitempty"`
 	// TotalUsage sums token and cost accounting across every attempt of
 	// both stages, lifted from the Investigation/Remediation children.
 	TotalUsage        *Usage     `json:"totalUsage,omitempty"`
@@ -227,6 +230,22 @@ type Tracking struct {
 	State       string `json:"state,omitempty"`
 }
 
+// RateLimit is a GitHub write that waits for a rate limit to lift (the api
+// RateLimitHold): what waits, the kind of limit, and when it is retried.
+type RateLimit struct {
+	Until     string `json:"until"`
+	Reason    string `json:"reason"`
+	Operation string `json:"operation,omitempty"`
+}
+
+// wireRateLimit converts a rate-limit hold; nil stays absent.
+func wireRateLimit(h *v1alpha1.RateLimitHold) *RateLimit {
+	if h == nil {
+		return nil
+	}
+	return &RateLimit{Until: stamp(h.Until), Reason: h.Reason, Operation: h.Operation}
+}
+
 // Enrichment is one enhancer contribution.
 type Enrichment struct {
 	Enhancer   string            `json:"enhancer"`
@@ -306,6 +325,9 @@ type Remediation struct {
 	// PatchAvailable reports that the change is in the run archive as a
 	// `git am`-able patch (the archive route's "patch" object).
 	PatchAvailable bool `json:"patchAvailable,omitempty"`
+	// RateLimit is set while the push or the pull request waits for a
+	// GitHub rate limit.
+	RateLimit *RateLimit `json:"rateLimit,omitempty"`
 }
 
 // TranscriptSummary tells the client whether a run has a conversation worth
@@ -616,8 +638,22 @@ func (d *runDetails) attach(f *v1alpha1.Finding, out *Finding) {
 			}
 		}
 	}
-	if rem := f.Status.Remediation; rem != nil && out.Remediation != nil {
-		if child := d.rem[rem.Name]; child != nil {
+	// A remediation whose run is collected but whose outcome is still to
+	// come (the push and the pull request, which a GitHub rate limit can
+	// hold for an hour) has no summary on the finding yet. Its child already
+	// carries the cost, report and transcript, so show it as the
+	// remediation: an in-flight one has no outcome or completion time, and
+	// is still the finding's active run.
+	if ar := f.Status.ActiveRun; ar != nil && ar.Kind == v1alpha1.RunKindRemediation &&
+		(out.Remediation == nil || out.Remediation.Name != ar.Name) {
+		if child := d.rem[ar.Name]; child != nil && child.Status.Stage != nil {
+			out.Remediation = &Remediation{
+				Name: child.Name, Attempt: child.Spec.Attempt}
+		}
+	}
+	if out.Remediation != nil {
+		if child := d.rem[out.Remediation.Name]; child != nil {
+			out.Remediation.RateLimit = wireRateLimit(child.Status.RateLimit)
 			out.Remediation.Report = report.StripFrontmatter(child.Status.Report)
 			if st := child.Status.Stage; st != nil {
 				out.Remediation.Harness = st.Harness
@@ -880,6 +916,7 @@ func projectFinding(f *v1alpha1.Finding, verbs []string) Finding {
 	for _, pt := range st.PhaseTimes {
 		out.PhaseTimes = append(out.PhaseTimes, PhaseTime{Phase: string(pt.Phase), At: stamp(pt.At)})
 	}
+	out.RateLimit = wireRateLimit(st.RateLimit)
 	if st.Tracking != nil {
 		out.Tracking = &Tracking{
 			IssueNumber: st.Tracking.IssueNumber,

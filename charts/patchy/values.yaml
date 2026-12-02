@@ -98,6 +98,17 @@ config:
     # to the cap. This stops low-priority findings from starving.
     priorityAgingInterval: 24h
     priorityAgingCap: 25
+    # Pacing of the GitHub requests that create content (issues, comments,
+    # labels, alert dismissals, pushes, pull requests). GitHub's secondary
+    # rate limits allow about 80 such requests a minute and 500 an hour for
+    # one App installation or token, and a breach can block it for up to an
+    # hour. Each controller that writes (integration and remediation) paces
+    # every installation or token it uses: at least githubWriteInterval
+    # between writes, and at most githubWritesPerHour in any hour. A bulk
+    # import becomes a steady trickle instead of a burst. 0s and 0 turn each
+    # limit off.
+    githubWriteInterval: 1s
+    githubWritesPerHour: 450
     # Extra PATCHY_* keys rendered verbatim into every controller's ConfigMap
     # (full variable name -> value); wins over anything the chart derives.
     # Per-controller extras live at <controller>.config.extra and win over

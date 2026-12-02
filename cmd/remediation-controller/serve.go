@@ -19,6 +19,7 @@ import (
 	"github.com/bitwise-media-group/patchy/internal/controller/remediation"
 	"github.com/bitwise-media-group/patchy/internal/controller/rollup"
 	"github.com/bitwise-media-group/patchy/internal/forge"
+	"github.com/bitwise-media-group/patchy/internal/ghclient"
 	"github.com/bitwise-media-group/patchy/internal/jobs"
 	"github.com/bitwise-media-group/patchy/internal/kube"
 	"github.com/bitwise-media-group/patchy/internal/model"
@@ -52,6 +53,12 @@ func newServeCmd(opts *cli.Options) *cobra.Command {
 		"scheduling-priority weight of the assessed likelihood")
 	f.Float64("priority-weight-impact", priority.DefaultWeights.Impact,
 		"scheduling-priority weight of the assessed impact")
+	f.Duration("github-write-interval", ghclient.DefaultWritePace.Interval,
+		"least time between two GitHub requests that create content (POST, PATCH, PUT, DELETE) "+
+			"from one App installation or token; 0 disables the spacing")
+	f.Int("github-writes-per-hour", ghclient.DefaultWritePace.PerHour,
+		"most GitHub requests that create content from one App installation or token in any hour; "+
+			"0 disables the cap")
 	f.Duration("finding-ttl", rollup.DefaultTTL,
 		"how long completed findings are kept before deletion; 0 keeps them forever")
 
@@ -114,6 +121,14 @@ func serve(ctx context.Context, opts *cli.Options) error {
 	if namespace == "" {
 		return errors.New("namespace is required (--namespace or POD_NAMESPACE)")
 	}
+	pace := ghclient.WritePace{
+		Interval: opts.Duration("github-write-interval"), PerHour: opts.Int("github-writes-per-hour"),
+	}
+	if err := pace.Validate(); err != nil {
+		return err
+	}
+	ghclient.SetWritePace(pace)
+
 	allowlist, defaults, err := runnercfg.CanonicalModels(log,
 		runnercfg.SplitList(opts.String("model-allowlist")), opts.String("remediate-model"))
 	if err != nil {

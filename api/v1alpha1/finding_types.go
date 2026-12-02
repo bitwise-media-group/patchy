@@ -466,6 +466,22 @@ type ActiveRun struct {
 	Name string `json:"name"`
 }
 
+// RateLimitHold records that an object's next GitHub request is waiting for
+// a rate limit to lift. The controller retries at Until.
+type RateLimitHold struct {
+	// Until is when the limit lifts and the controller retries.
+	Until metav1.Time `json:"until"`
+	// Reason is the kind of limit: secondary (GitHub's content-creation
+	// limit), primary (the hourly request budget) or paced (the
+	// controller's own pacing of the requests that create content).
+	// +kubebuilder:validation:Enum=secondary;primary;paced
+	Reason string `json:"reason"`
+	// Operation is what is waiting, as a verb phrase ("open the tracking
+	// issue", "open the pull request").
+	// +optional
+	Operation string `json:"operation,omitempty"`
+}
+
 // FindingStatus is the finding's observed state. Field writers are noted per
 // field; every field has exactly one writer component.
 type FindingStatus struct {
@@ -490,6 +506,11 @@ type FindingStatus struct {
 	// Tracking links the projected tracking item (integration).
 	// +optional
 	Tracking *TrackingStatus `json:"tracking,omitempty"`
+	// RateLimit is set while the finding's tracking issue or alert
+	// write-back waits for a GitHub rate limit, and cleared once a
+	// projection pass gets through (integration).
+	// +optional
+	RateLimit *RateLimitHold `json:"rateLimit,omitempty"`
 	// Owners are the humans responsible for the finding (context).
 	// +optional
 	Owners []string `json:"owners,omitempty"`

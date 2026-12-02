@@ -64,6 +64,13 @@ func TestRetryTransport(t *testing.T) {
 			wantHits: maxAttempts,
 		},
 		{
+			name:     "returns at once when the wait is longer than it will hold",
+			limited:  99,
+			set:      retryAfter(3100),
+			wantCode: http.StatusForbidden,
+			wantHits: 1,
+		},
+		{
 			name:    "waits until the ratelimit reset epoch",
 			limited: 1,
 			set: func(h http.Header) {

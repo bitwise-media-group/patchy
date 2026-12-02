@@ -80,4 +80,9 @@ const (
 	// retry window. Fail-open runs carry on with a ConfigMap transcript;
 	// required-archive runs fail with outcome archive_failed.
 	ReasonArchiveFailed = "ArchiveFailed"
+	// ReasonRateLimited is the reason of the event recorded on a Finding or
+	// Remediation whose next GitHub request waits for a rate limit (GitHub's,
+	// or the controller's own pacing of the requests that create content).
+	// status.rateLimit carries the same wait.
+	ReasonRateLimited = "RateLimited"
 )

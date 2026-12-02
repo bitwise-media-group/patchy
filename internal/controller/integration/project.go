@@ -11,10 +11,12 @@ import (
 	"strings"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -104,6 +106,9 @@ type FindingReconciler struct {
 	WizAPI func(ctx context.Context, integ *v1alpha1.Integration) (wiz.IssueRejecter, error)
 	// GenericResolver overrides the generic write-back construction in tests.
 	GenericResolver func(ctx context.Context, integ *v1alpha1.Integration) (source.Resolver, error)
+	// Events records a RateLimited event on a finding whose projection is
+	// waiting for a GitHub rate limit to lift; nil records none.
+	Events events.EventRecorder
 	// Log receives diagnostics; nil discards.
 	Log *slog.Logger
 }
@@ -128,13 +133,85 @@ func (r *FindingReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	// entirely) must still have its alerts resolved in the tool they came
 	// from, or they sit open there after patchy has closed them here.
 	if err := r.resolveSource(ctx, &fnd); err != nil {
-		return ctrl.Result{}, err
+		return r.rateLimited(ctx, &fnd, err, opResolveAlerts, requeue)
 	}
 
+	op := opUpdateIssue
+	if fnd.Status.Tracking == nil {
+		op = opOpenIssue
+	}
 	if err := r.project(ctx, &fnd); err != nil {
-		return ctrl.Result{}, err
+		return r.rateLimited(ctx, &fnd, err, op, requeue)
+	}
+	if fnd.Status.RateLimit != nil {
+		r.setRateLimit(ctx, &fnd, nil)
 	}
 	return ctrl.Result{RequeueAfter: requeue}, nil
+}
+
+// The GitHub writes a projection can wait on, as RateLimitHold operations.
+const (
+	opResolveAlerts = "resolve the alerts"
+	opOpenIssue     = "open the tracking issue"
+	opUpdateIssue   = "update the tracking issue"
+)
+
+// rateLimited handles a reconcile error. A GitHub rate limit requeues the
+// finding for when it lifts, plus jitter, instead of returning the error:
+// the work queue's backoff would retry the finding every few seconds while
+// the limit holds, then leave it idle for up to about 16 minutes after it
+// lifts, and the findings that happen to be due at that moment would all
+// fire together and trip the limit again. Any other error is returned
+// as it is.
+//
+// The wait is recorded on the finding as status.rateLimit (for the status
+// page) and as an event.
+func (r *FindingReconciler) rateLimited(
+	ctx context.Context, fnd *v1alpha1.Finding, err error, op string, requeue time.Duration,
+) (ctrl.Result, error) {
+	limit, limited := ghclient.LimitOf(err, time.Now())
+	if !limited {
+		return ctrl.Result{}, err
+	}
+	after, _ := ghclient.RequeueAfter(err, time.Now())
+	if requeue > 0 && requeue < after {
+		after = requeue
+	}
+	at := time.Now().Add(after).UTC().Format(time.RFC3339)
+	if r.Log != nil {
+		r.Log.LogAttrs(ctx, slog.LevelInfo, "finding projection rate limited",
+			slog.String("finding", fnd.Name), slog.String("operation", op),
+			slog.Duration("retry_after", after), slog.String("error", err.Error()))
+	}
+	if r.Events != nil {
+		r.Events.Eventf(fnd, nil, corev1.EventTypeNormal, v1alpha1.ReasonRateLimited, "Project",
+			"GitHub %s rate limit; will %s at %s: %v", limit.Reason, op, at, err)
+	}
+	r.setRateLimit(ctx, fnd, &v1alpha1.RateLimitHold{
+		Until: metav1.NewTime(limit.Until), Reason: limit.Reason, Operation: op,
+	})
+	return ctrl.Result{RequeueAfter: after}, nil
+}
+
+// setRateLimit records (or, with nil, clears) the finding's rate-limit hold,
+// best-effort. Every status write requeues the finding, and the deadline
+// drifts slightly from pass to pass, so an unchanged wait is not rewritten:
+// rewriting it would turn the wait into a loop.
+func (r *FindingReconciler) setRateLimit(ctx context.Context, fnd *v1alpha1.Finding, hold *v1alpha1.RateLimitHold) {
+	if v1alpha1.SameRateLimitHold(fnd.Status.RateLimit, hold) {
+		return
+	}
+	_ = retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var cur v1alpha1.Finding
+		if err := r.live().Get(ctx, client.ObjectKeyFromObject(fnd), &cur); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		if v1alpha1.SameRateLimitHold(cur.Status.RateLimit, hold) {
+			return nil
+		}
+		cur.Status.RateLimit = hold
+		return r.Status().Update(ctx, &cur)
+	})
 }
 
 // resolveSource writes the pipeline's verdict back to the originating

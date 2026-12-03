@@ -46,7 +46,8 @@ The findings view has four parts:
   pick **Repositories starting with** or **Repositories containing** what you typed to cover every repository whose name
   matches.
 - The list, showing each finding's severity, phase, confidence, verdict and age. The phase has a live dot while an agent
-  run is active, and a `suspended` pill when the finding is suspended.
+  run is active, and a `suspended` pill when the finding is suspended. A finding the pipeline gave up on shows its
+  outcome code under the phase (`commit_failed`, `timeout`, `no_repository`); hover it for the full reason.
 
 The list puts the most severe first. It loads 50 findings at a time, and more load as you scroll. Filtering happens on
 the server, so the counts in the summary, the rail and the filter always cover every finding, not just the loaded rows.
@@ -70,6 +71,21 @@ Remediation), the metadata sidebar (owners, repository, source, tracking issue, 
 A completed remediation shows the merged PR. Terminal states show failure reasons, dismissal verdicts, and hand-off
 routes. The investigation and remediation tabs each end in a **Conversation** section; see
 [Agent conversations](#agent-conversations).
+
+**A finding that stopped says why on every tab.** When a finding is `Failed`, or handed off because patchy could not
+resolve a repository, a note under the header names the stage that failed, the attempt, the outcome code and the
+message, with a link to the tab that holds the failed run:
+
+| Stage         | When                                                            | Links to      |
+| ------------- | --------------------------------------------------------------- | ------------- |
+| Repository    | The gate found no repository it could work on and handed it off | –             |
+| Investigation | The investigation ran out of attempts, or cannot be retried     | Investigation |
+| Remediation   | The remediation ran out of attempts, or cannot be retried       | Remediation   |
+| Review        | The pull request was closed without being merged                | Remediation   |
+
+The note appears only when the edge that ended the finding was a failure. A finding handed off by its verdict, or by
+someone closing its tracking issue, shows no note, even if an earlier attempt failed. The same stage and outcome code
+are in the finding's JSON as `failure`, next to the raw `lastFailureReason`.
 
 ![A finding awaiting approval, with the action bar](../assets/images/status-finding-detail.jpg#only-dark)
 ![A finding awaiting approval, with the action bar](../assets/images/status-finding-detail-light.jpg#only-light)

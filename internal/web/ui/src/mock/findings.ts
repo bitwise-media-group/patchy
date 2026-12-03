@@ -664,6 +664,13 @@ const findings: Finding[] = [
     },
     attempts: { investigation: 2, remediation: 3 },
     lastFailureReason: "changeset_too_large: fix spans 3 packages and 41 files; exceeds the safe unattended-change budget",
+    failure: {
+      stage: "remediation",
+      run: "gh-cs-evolve-b8e3d6-rem-3",
+      attempt: 3,
+      outcome: "changeset_too_large",
+      message: "fix spans 3 packages and 41 files; exceeds the safe unattended-change budget",
+    },
     completedAt: "2026-07-13T02:47:52Z",
   },
   {
@@ -749,6 +756,7 @@ const findings: Finding[] = [
     owners: [],
     priority: "high",
     lastFailureReason: "finding has no identifiable repository",
+    failure: { stage: "repository", outcome: "no_repository", message: "finding has no identifiable repository" },
     completedAt: "2026-07-15T10:12:42Z",
   },
   {

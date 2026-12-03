@@ -1,6 +1,6 @@
 // Formatting helpers. Absent figures render as a dash, never as false zeros.
 
-import type { HoldReason, Level, Phase, RateLimit, Recommendation, Usage } from "./types";
+import type { Failure, HoldReason, Level, Phase, RateLimit, Recommendation, Usage } from "./types";
 
 export const DASH = "–";
 
@@ -118,6 +118,44 @@ export function rateLimitText(hold: RateLimit, now = Date.now()): string {
   const t = new Date(hold.until).getTime();
   if (Number.isNaN(t) || t <= now) return `Held by ${by}. patchy will ${what} shortly.`;
   return `Held by ${by}. patchy will ${what} at ${formatDate(hold.until)} (${formatIn(hold.until, now)}).`;
+}
+
+// failureHeadline names what stopped a finding: "Remediation failed on
+// attempt 2", "No repository to work on".
+export function failureHeadline(f: Failure): string {
+  switch (f.stage) {
+    case "repository":
+      return "No repository to work on";
+    case "review":
+      return "Pull request closed without merging";
+    default: {
+      const stage = f.stage === "investigation" ? "Investigation" : "Remediation";
+      return f.attempt ? `${stage} failed on attempt ${f.attempt}` : `${stage} failed`;
+    }
+  }
+}
+
+// failureTab is the detail tab that holds the failed stage's runs, or null
+// when no tab says more than the failure itself.
+export function failureTab(f: Failure): "investigation" | "remediation" | null {
+  switch (f.stage) {
+    case "investigation":
+      return "investigation";
+    case "remediation":
+    case "review":
+      return "remediation";
+    default:
+      return null;
+  }
+}
+
+// failureText is the one-line form for a tooltip: the headline, the outcome
+// code and the message, cut to max characters.
+export function failureText(f: Failure, max = 240): string {
+  let s = failureHeadline(f);
+  if (f.outcome) s += ` (${f.outcome})`;
+  if (f.message && f.stage !== "review") s += `: ${f.message.replace(/\s+/g, " ").trim()}`;
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
 // formatConfidence renders the CRD's decimal string ("0.93") as "93%".

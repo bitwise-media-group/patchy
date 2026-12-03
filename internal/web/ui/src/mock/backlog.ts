@@ -8,6 +8,8 @@
 // (scale.ts), so a repository filtered here also exists on the metrics page.
 
 import type {
+  Failure,
+  FailureStage,
   Finding,
   HoldReason,
   InvestigationSummary,
@@ -100,6 +102,13 @@ const REM_FAILURES = [
   "timeout: remediation exceeded its wall-clock budget",
 ];
 const INV_FAILURES = ["timeout: investigation exceeded its wall-clock budget", "error: the agent exited without a report"];
+
+// failureOf builds the failure the server derives (internal/failure) from a
+// run that ended the finding and its "outcome: message" reason.
+function failureOf(stage: FailureStage, run: string, attempt: number, reason: string): Failure {
+  const i = reason.indexOf(": ");
+  return { stage, run, attempt, outcome: reason.slice(0, i), message: reason.slice(i + 2) };
+}
 
 // Where the backlog sits: mostly waiting for investigation or done, a few
 // runs in flight (the schedulers cap concurrency).
@@ -323,7 +332,9 @@ function backlogFinding(rand: () => number, repos: string[], taken: Set<string>)
   f.investigation = inv;
   f.attempts = { investigation: invAttempts };
   if (phase === "Failed" && failedFrom === "Investigating") {
-    f.lastFailureReason = pick(rand, INV_FAILURES);
+    const reason = pick(rand, INV_FAILURES);
+    f.lastFailureReason = reason;
+    f.failure = failureOf("investigation", `${name}-inv-${invAttempts}`, invAttempts, reason);
   }
 
   if (phase === "Remediating") {
@@ -343,7 +354,11 @@ function backlogFinding(rand: () => number, repos: string[], taken: Set<string>)
     if (ok) rem.branch = `patch/security-${issue}`;
     f.remediation = rem;
     f.attempts.remediation = remAttempts;
-    if (!ok) f.lastFailureReason = pick(rand, REM_FAILURES);
+    if (!ok) {
+      const reason = pick(rand, REM_FAILURES);
+      f.lastFailureReason = reason;
+      f.failure = failureOf("remediation", `${name}-rem-${remAttempts}`, remAttempts, reason);
+    }
   }
   if (phase === "InReview" || phase === "Remediated") {
     const number = 100 + Math.floor(rand() * 2000);

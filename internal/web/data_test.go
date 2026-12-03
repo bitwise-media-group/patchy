@@ -5,6 +5,7 @@ package web
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -62,8 +63,17 @@ func fullFinding() *v1alpha1.Finding {
 			Approval: &v1alpha1.Approval{By: "dev", At: at, Note: "ship it"},
 		},
 		Status: v1alpha1.FindingStatus{
-			Phase:           v1alpha1.PhaseHandedOff,
-			PhaseTimes:      []v1alpha1.PhaseTime{{Phase: v1alpha1.PhaseOpened, At: at}},
+			Phase: v1alpha1.PhaseHandedOff,
+			// The gate handed it off: a repository-stage failure.
+			PhaseTimes: []v1alpha1.PhaseTime{
+				{Phase: v1alpha1.PhaseOpened, At: at},
+				{Phase: v1alpha1.PhaseEnhanced, At: at},
+				{Phase: v1alpha1.PhaseHandedOff, At: done},
+			},
+			Conditions: []metav1.Condition{{
+				Type: v1alpha1.ConditionForgeResolved, Status: metav1.ConditionFalse,
+				Reason: "ArtifactStalled", Message: "repository artifact exceeds the size cap",
+			}},
 			FirstObservedAt: &at,
 			AccumulateUntil: &done,
 			Tracking: &v1alpha1.TrackingStatus{
@@ -182,7 +192,7 @@ func TestFindingsPageProjection(t *testing.T) {
 		"advisories", "ruleID", "title", "severity", "suspend", "phase",
 		"firstObservedAt", "accumulateUntil", "owners", "priority",
 		"investigation", "remediation", "pullRequest",
-		"attempts", "activeRun", "lastFailureReason", "completedAt", "userActions",
+		"attempts", "activeRun", "lastFailureReason", "failure", "completedAt", "userActions",
 	} {
 		if _, ok := f[key]; !ok {
 			t.Errorf("finding summary JSON is missing %q", key)
@@ -224,11 +234,17 @@ func TestBuildFindingDetailProjection(t *testing.T) {
 		"title", "description", "severity", "alerts", "overflowAlerts", "related", "suspend",
 		"approval", "phase", "phaseTimes", "firstObservedAt", "accumulateUntil", "tracking", "rateLimit",
 		"owners", "enrichments", "priority", "investigation", "remediation", "pullRequest",
-		"attempts", "activeRun", "lastFailureReason", "completedAt", "userActions",
+		"attempts", "activeRun", "lastFailureReason", "failure", "completedAt", "userActions",
 	} {
 		if _, ok := f[key]; !ok {
 			t.Errorf("finding detail JSON is missing %q", key)
 		}
+	}
+	// The failure is derived, not copied: the gate's hand-off, from its
+	// condition, rather than the stale lastFailureReason.
+	if want := (&Failure{Stage: "repository", Outcome: "artifact_stalled",
+		Message: "repository artifact exceeds the size cap"}); !reflect.DeepEqual(out.Failure, want) {
+		t.Errorf("failure = %+v, want %+v", out.Failure, want)
 	}
 	// The tracking wire type drops the server-only integration field.
 	if tracking := f["tracking"].(map[string]any); tracking["integration"] != nil {

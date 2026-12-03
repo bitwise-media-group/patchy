@@ -10,6 +10,10 @@ screenshots:
   # cost and report already showing, and the hold's retry time.
   - name: remediation-rate-limited
     hash: "#/finding/gh-cs-evolve-5c18f4/remediation"
+  # A remediation that ran out of attempts: the failure note under the
+  # header, on the Overview tab, linking to the Remediation tab.
+  - name: finding-failed
+    hash: "#/finding/gh-cs-evolve-b8e3d6"
 ---
 
 <!--
@@ -72,6 +76,26 @@ commit. The agent could read and fix them, but its commit was refused, and every
 Now the workspace's base commit holds every file in the tarball, so it matches the pinned commit exactly, and a fix to
 a tracked file stages and commits like it would in a clone. A new file that `.gitignore` excludes still stays out of
 the fix: the remediation prompt tells the agent not to force-add one. See [Isolation](../concepts/isolation.md).
+
+## See why a finding failed without hunting for it
+
+The reason a finding failed used to appear only in the Remediation tab's attempts, even when the investigation was what
+failed. Now a finding that stopped says why under its header, on every tab:
+
+- **Which stage failed**: the investigation, the remediation, the pull request's review (closed without merging), or
+  the gate, when no repository could be resolved.
+- **Which attempt**, the **outcome code** (`commit_failed`, `timeout`, `changeset_too_large`, …) and the message, with a
+  link to the tab that holds the failed run.
+- **Only when it is current.** The note comes from the edge that ended the finding, so a finding handed off by its
+  verdict or by a closed tracking issue never shows an earlier attempt's failure as the reason.
+
+The findings list shows the outcome code under a failed finding's phase, with the full reason on hover, so failures can
+be triaged from the list. The tracking issue's "needs human attention" comment now names the stage and outcome code
+too. It leaves out the message, which can quote agent or commit output. See
+[Finding detail](../operate/status-page.md#finding-detail).
+
+![A failed remediation's reason under the finding header](../assets/images/whats-new/0.16.2/finding-failed.jpg#only-dark)
+![A failed remediation's reason under the finding header](../assets/images/whats-new/0.16.2/finding-failed-light.jpg#only-light)
 
 ## Upgrading
 

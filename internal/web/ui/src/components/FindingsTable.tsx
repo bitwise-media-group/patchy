@@ -8,7 +8,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import type { FindingSummary } from "../types";
 import { MAX_ROWS, type FindingsList } from "../findingsList";
-import { confidencePercent, DASH, formatAgo, formatConfidence, formatCount } from "../format";
+import { confidencePercent, DASH, failureText, formatAgo, formatConfidence, formatCount } from "../format";
 import { hrefForFinding } from "../router";
 import { shortName } from "../rollups";
 import { Icon } from "./icons";
@@ -62,6 +62,11 @@ function FindingRow({ finding }: { finding: FindingSummary }) {
             <PhasePill phase={finding.phase} />
           )}
           {finding.suspend ? <Pill tone="amber">Suspended</Pill> : null}
+          {finding.failure?.outcome ? (
+            <span class="font-mono text-[11.5px] text-muted" title={failureText(finding.failure)}>
+              {finding.failure.outcome}
+            </span>
+          ) : null}
           {finding.activeRun ? (
             <span class="inline-flex items-center gap-1.5 text-[12.5px] text-ink" title={`${finding.activeRun.kind} running`}>
               <span class="ps-live-dot" /> {finding.activeRun.kind}

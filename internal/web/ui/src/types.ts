@@ -311,6 +311,22 @@ export interface ActiveRun {
   name: string;
 }
 
+// FailureStage is the part of the pipeline a stopped finding failed in:
+// the gate found no workable repository, a run ran out of attempts, or the
+// pull request was closed without being merged.
+export type FailureStage = "repository" | "investigation" | "remediation" | "review";
+
+// Failure says why a Failed or HandedOff finding stopped, when the pipeline
+// gave up on it (internal/failure). The server derives it from the phase log,
+// so unlike lastFailureReason it is never an earlier attempt's reason.
+export interface Failure {
+  stage: FailureStage;
+  run?: string; // the failed Investigation or Remediation child
+  attempt?: number;
+  outcome?: string; // outcome code, e.g. commit_failed, timeout, no_repository
+  message?: string;
+}
+
 // FindingSummary is the trimmed list row GET /api/findings ships: what the
 // findings table, filters, and stat tiles render, and nothing whose size is
 // unbounded (description, alert snippets, enrichment markdown, run reports).
@@ -343,6 +359,7 @@ export interface FindingSummary {
   attempts?: AttemptCounts;
   activeRun?: ActiveRun;
   lastFailureReason?: string;
+  failure?: Failure;
   completedAt?: string;
   // authorization: verbs the requesting user may invoke on this finding.
   // Empty or absent means read-only; the action bar does not render.

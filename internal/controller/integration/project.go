@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
+	"github.com/bitwise-media-group/patchy/internal/failure"
 	"github.com/bitwise-media-group/patchy/internal/generic"
 	"github.com/bitwise-media-group/patchy/internal/ghas"
 	"github.com/bitwise-media-group/patchy/internal/ghclient"
@@ -607,7 +608,8 @@ func (r *FindingReconciler) projectPhase(
 			return err
 		}
 	case v1alpha1.PhaseFailed:
-		notice := "patchy could not remediate this finding automatically; it needs human attention."
+		notice := "patchy could not remediate this finding automatically" + failedNoticeReason(fnd) +
+			"; it needs human attention."
 		if err := r.notify(ctx, tracker, repo, number, fnd.Status.Owners, notice); err != nil {
 			return err
 		}
@@ -953,6 +955,22 @@ func noticeReason(fnd *v1alpha1.Finding) string {
 	}
 	if fnd.Spec.Repository == nil {
 		return " (no repository could be identified)"
+	}
+	return ""
+}
+
+// failedNoticeReason says which stage failed and with what outcome code, for
+// example " (the remediation failed on attempt 2: commit_failed)". It leaves
+// out the failure's message: that is agent or commit output, which the status
+// page shows to those allowed to read the finding, but which the tracking
+// issue, often public, should not repeat.
+func failedNoticeReason(fnd *v1alpha1.Finding) string {
+	f := failure.Describe(fnd)
+	if f == nil {
+		return ""
+	}
+	if s := f.Summary(); s != "" {
+		return " (" + s + ")"
 	}
 	return ""
 }

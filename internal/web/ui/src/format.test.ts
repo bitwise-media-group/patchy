@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { rateLimitText } from "./format";
+import { failureHeadline, failureTab, failureText, rateLimitText } from "./format";
 
 describe("rateLimitText", () => {
   const now = Date.parse("2026-07-21T08:51:00Z");
@@ -16,5 +16,40 @@ describe("rateLimitText", () => {
   test("a deadline already past reads shortly", () => {
     expect(rateLimitText({ until: "2026-07-21T08:00:00Z", reason: "paced", operation: "open the tracking issue" }, now))
       .toBe("Held by patchy's pacing of GitHub writes. patchy will open the tracking issue shortly.");
+  });
+});
+
+describe("failure", () => {
+  const commit = {
+    stage: "remediation" as const,
+    run: "fnd-rem-2",
+    attempt: 2,
+    outcome: "commit_failed",
+    message: "commit.sh failed: exit status 1:\nThe following paths are ignored",
+  };
+
+  test("names the stage and attempt, and points at its tab", () => {
+    expect(failureHeadline(commit)).toBe("Remediation failed on attempt 2");
+    expect(failureTab(commit)).toBe("remediation");
+    expect(failureHeadline({ stage: "investigation" })).toBe("Investigation failed");
+    expect(failureTab({ stage: "investigation" })).toBe("investigation");
+  });
+
+  test("a closed pull request belongs to the remediation tab", () => {
+    expect(failureHeadline({ stage: "review" })).toBe("Pull request closed without merging");
+    expect(failureTab({ stage: "review" })).toBe("remediation");
+  });
+
+  test("a repository hand-off has no run to point at", () => {
+    expect(failureTab({ stage: "repository", outcome: "no_repository" })).toBeNull();
+  });
+
+  test("the tooltip is one line and capped", () => {
+    expect(failureText(commit)).toBe(
+      "Remediation failed on attempt 2 (commit_failed): commit.sh failed: exit status 1: The following paths are ignored",
+    );
+    const long = failureText({ ...commit, message: "x".repeat(500) }, 60);
+    expect(long).toHaveLength(60);
+    expect(long).toEndWith("…");
   });
 });

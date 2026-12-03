@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
+	"github.com/bitwise-media-group/patchy/internal/failure"
 	"github.com/bitwise-media-group/patchy/internal/report"
 	"github.com/bitwise-media-group/patchy/internal/stats"
 	"github.com/bitwise-media-group/patchy/internal/version"
@@ -90,7 +91,10 @@ type FindingSummary struct {
 	Attempts          *Attempts             `json:"attempts,omitempty"`
 	ActiveRun         *ActiveRun            `json:"activeRun,omitempty"`
 	LastFailureReason string                `json:"lastFailureReason,omitempty"`
-	CompletedAt       string                `json:"completedAt,omitempty"`
+	// Failure says why a Failed or HandedOff finding stopped, when the
+	// pipeline gave up on it (internal/failure).
+	Failure     *Failure `json:"failure,omitempty"`
+	CompletedAt string   `json:"completedAt,omitempty"`
 	// UserActions are the verbs the requesting user may invoke; the client
 	// intersects them with the state machine. Absent means read-only.
 	UserActions []string `json:"userActions,omitempty"`
@@ -150,6 +154,7 @@ type Finding struct {
 	TotalUsage        *Usage     `json:"totalUsage,omitempty"`
 	ActiveRun         *ActiveRun `json:"activeRun,omitempty"`
 	LastFailureReason string     `json:"lastFailureReason,omitempty"`
+	Failure           *Failure   `json:"failure,omitempty"`
 	CompletedAt       string     `json:"completedAt,omitempty"`
 	// UserActions are the verbs the requesting user may invoke; the client
 	// intersects them with the state machine. Absent means read-only.
@@ -244,6 +249,28 @@ func wireRateLimit(h *v1alpha1.RateLimitHold) *RateLimit {
 		return nil
 	}
 	return &RateLimit{Until: stamp(h.Until), Reason: h.Reason, Operation: h.Operation}
+}
+
+// Failure is why a finding stopped (failure.Failure): the stage that failed,
+// the failed run and its attempt, the outcome code and the message. The
+// lastFailureReason string alone can be an earlier attempt's, and does not
+// say which stage wrote it.
+type Failure struct {
+	Stage   string `json:"stage"`
+	Run     string `json:"run,omitempty"`
+	Attempt int32  `json:"attempt,omitempty"`
+	Outcome string `json:"outcome,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// wireFailure explains a stopped finding; nil while it is in progress or
+// when it stopped for a reason that is not a failure.
+func wireFailure(f *v1alpha1.Finding) *Failure {
+	d := failure.Describe(f)
+	if d == nil {
+		return nil
+	}
+	return &Failure{Stage: string(d.Stage), Run: d.Run, Attempt: d.Attempt, Outcome: d.Outcome, Message: d.Message}
 }
 
 // Enrichment is one enhancer contribution.
@@ -847,6 +874,7 @@ func projectFindingSummary(f *v1alpha1.Finding, verbs []string) FindingSummary {
 		Attempts:          wireAttempts(st.Attempts),
 		ActiveRun:         wireActiveRun(st.ActiveRun),
 		LastFailureReason: st.LastFailureReason,
+		Failure:           wireFailure(f),
 		CompletedAt:       stampPtr(st.CompletedAt),
 		UserActions:       verbs,
 	}
@@ -878,6 +906,7 @@ func projectFinding(f *v1alpha1.Finding, verbs []string) Finding {
 		Attempts:          wireAttempts(st.Attempts),
 		ActiveRun:         wireActiveRun(st.ActiveRun),
 		LastFailureReason: st.LastFailureReason,
+		Failure:           wireFailure(f),
 		CompletedAt:       stampPtr(st.CompletedAt),
 		UserActions:       verbs,
 	}

@@ -125,7 +125,9 @@ export function RemediationTab({ finding }: { finding: Finding }) {
         </dl>
       </section>
 
-      {finding.lastFailureReason ? (
+      {/* A stopped finding's failure is the FailureNote above every tab. This
+          is the other case: the latest attempt failed and another is due. */}
+      {!finding.failure && rem?.outcome && rem.outcome !== "ok" && finding.lastFailureReason ? (
         <div class="ps-note ps-note--red">
           <Icon name="alertTriangle" size={15} />
           {finding.lastFailureReason}

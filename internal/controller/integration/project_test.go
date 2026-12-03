@@ -536,6 +536,34 @@ func TestProjectSecretNoticesLeadWithRotation(t *testing.T) {
 	}
 }
 
+// A Failed notice names the stage and outcome code, never the message.
+func TestProjectFailedNoticeNamesTheStage(t *testing.T) {
+	tracker := newFakeTracker()
+	fnd := projectable(v1alpha1.PhaseFailed)
+	fnd.Status.PhaseTimes = []v1alpha1.PhaseTime{
+		{Phase: v1alpha1.PhaseQueued}, {Phase: v1alpha1.PhaseRemediating}, {Phase: v1alpha1.PhaseFailed},
+	}
+	fnd.Status.Attempts.Remediation = 2
+	fnd.Status.Remediation = &v1alpha1.RemediationSummary{Name: "r", Attempt: 2, Outcome: "commit_failed"}
+	fnd.Status.LastFailureReason = "commit_failed: commit.sh failed: src/private/path.js"
+	fnd.Status.Tracking = &v1alpha1.TrackingStatus{Integration: "gh", IssueNumber: 7, URL: "u", State: "open"}
+	tracker.issues[7] = &ghclient.Issue{Number: 7, State: "open"}
+	r, _ := newProjector(t, tracker, testIntegration(), fnd)
+
+	reconcileFinding(t, r)
+
+	want := "patchy could not remediate this finding automatically " +
+		"(the remediation failed on attempt 2: commit_failed); it needs human attention."
+	if !slices.ContainsFunc(tracker.comments, func(c string) bool { return strings.Contains(c, want) }) {
+		t.Errorf("comments = %q, want %q", tracker.comments, want)
+	}
+	for _, c := range tracker.comments {
+		if strings.Contains(c, "src/private/path.js") {
+			t.Errorf("notice repeats the failure message: %q", c)
+		}
+	}
+}
+
 func TestProjectAwaitingApprovalNotifies(t *testing.T) {
 	tracker := newFakeTracker()
 	fnd := projectable(v1alpha1.PhaseAwaitingApproval)

@@ -12,6 +12,7 @@ import (
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/cmd/patchy/internal/printer"
 	"github.com/bitwise-media-group/patchy/internal/action"
+	"github.com/bitwise-media-group/patchy/internal/problem"
 )
 
 // FindingDetail renders everything known about one finding. spend is the
@@ -33,8 +34,12 @@ func FindingDetail(d *printer.Doc, f *v1alpha1.Finding, now time.Time, spend str
 	if f.Spec.Suspend {
 		d.Field("Suspended", "yes")
 	}
-	d.Field("Failure", f.Status.LastFailureReason)
-	FindingForgeErrors(d, f, now)
+	problems := problem.Of(f)
+	if !slices.ContainsFunc(problems, func(p problem.Problem) bool { return p.Kind == problem.KindFailure }) {
+		// An attempt failed and another is due: not a problem yet.
+		d.Field("Last failure", f.Status.LastFailureReason)
+	}
+	FindingProblems(d, f.Name, problems, now)
 
 	d.Section("Actions available").
 		Field("Now", strings.Join(action.Available(f, now), ", "))
@@ -119,21 +124,26 @@ func FindingTracking(d *printer.Doc, f *v1alpha1.Finding, now time.Time) {
 	}
 }
 
-// FindingForgeErrors renders the forge operations that keep failing: what
-// failed and why, what to fix, and whether patchy retries by itself or waits
-// for `patchy retry finding`.
-func FindingForgeErrors(d *printer.Doc, f *v1alpha1.Finding, now time.Time) {
-	for _, e := range f.Status.ForgeErrors {
-		state := "stalled: fix the cause, then `patchy retry finding " + f.Name + "`"
-		if !e.Stalled() {
-			state = "retrying " + Timestamp(e.RetryAt, now)
+// FindingProblems renders what is wrong with a finding (internal/problem),
+// worded as the status page words it: why it stopped, then each forge
+// request that waits for `patchy retry finding`, then each patchy still
+// retries by itself.
+func FindingProblems(d *printer.Doc, name string, problems []problem.Problem, now time.Time) {
+	for _, p := range problems {
+		d.Section("Problem: "+p.Title).
+			Field("Code", p.Code).
+			Field("Message", p.Message).
+			Field("Fix", p.Hint).
+			Field("Run", p.Run)
+		switch p.State {
+		case problem.StateBlocked:
+			d.Fieldf("Attempts", "%d since %s", p.Attempts, Timestamp(p.Since, now)).
+				Field("State", "stopped retrying: fix the cause, then `patchy retry finding "+name+"`")
+		case problem.StateRetrying:
+			d.Fieldf("Attempts", "%d since %s", p.Attempts, Timestamp(p.Since, now)).
+				Field("State", "retrying "+Timestamp(p.RetryAt, now))
+		case problem.StateStopped:
 		}
-		d.Section("Forge error: could not "+e.Operation).
-			Field("Reason", e.Reason).
-			Field("Message", e.Message).
-			Field("Fix", e.Hint).
-			Fieldf("Attempts", "%d since %s", e.Attempts, Timestamp(&e.FirstFailedAt, now)).
-			Field("State", state)
 	}
 }
 

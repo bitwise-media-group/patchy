@@ -148,34 +148,6 @@ export interface RateLimit {
   operation?: string; // a verb phrase: "open the pull request"
 }
 
-// ForgeErrorReason classifies a failed forge request (api ForgeReason*).
-export type ForgeErrorReason =
-  | "Unauthorized"
-  | "Forbidden"
-  | "NotInstalled"
-  | "NotFound"
-  | "Gone"
-  | "Archived"
-  | "RuleViolation"
-  | "Invalid"
-  | "Unavailable";
-
-// ForgeError is a forge operation that keeps failing (api ForgeError):
-// patchy retries it with backoff until retryAt, or has stopped (stalledAt)
-// and waits for a human retry once the cause is fixed.
-export interface ForgeError {
-  operation: string; // a verb phrase: "push the fix"
-  reason: ForgeErrorReason;
-  message?: string; // the forge's own explanation
-  hint?: string; // what to change before retrying
-  permanent?: boolean;
-  attempts: number;
-  firstFailedAt: string;
-  lastFailedAt: string;
-  retryAt?: string;
-  stalledAt?: string;
-}
-
 export interface Enrichment {
   enhancer: string;
   owners?: string[];
@@ -339,20 +311,26 @@ export interface ActiveRun {
   name: string;
 }
 
-// FailureStage is the part of the pipeline a stopped finding failed in:
-// the gate found no workable repository, a run ran out of attempts, or the
-// pull request was closed without being merged.
-export type FailureStage = "repository" | "investigation" | "remediation" | "review";
-
-// Failure says why a Failed or HandedOff finding stopped, when the pipeline
-// gave up on it (internal/failure). The server derives it from the phase log,
-// so unlike lastFailureReason it is never an earlier attempt's reason.
-export interface Failure {
-  stage: FailureStage;
+// Problem is one thing wrong with a finding (internal/problem): why it
+// stopped, or a forge request that keeps failing. The server writes the
+// title and the hint, so the status page and the CLI say the same thing.
+// Rate-limit holds are not problems: they lift by themselves (rateLimit).
+export interface Problem {
+  kind: "failure" | "forge";
+  // retrying: patchy retries by itself; blocked: it waits for a human retry;
+  // stopped: the finding stopped (Failed or HandedOff).
+  state: "retrying" | "blocked" | "stopped";
+  stage?: "repository" | "tracking" | "investigation" | "remediation" | "review";
+  operation?: string; // the forge operation, a verb phrase: "push the fix"
+  title: string; // "Couldn't push the fix: a ruleset or branch protection rejected it"
+  code?: string; // a forge reason (RuleViolation) or an outcome code (commit_failed)
+  message?: string; // in the forge's or the run's own words
+  hint?: string; // what a person can do about it
   run?: string; // the failed Investigation or Remediation child
-  attempt?: number;
-  outcome?: string; // outcome code, e.g. commit_failed, timeout, no_repository
-  message?: string;
+  attempts?: number; // a forge request's failures in a row
+  since?: string;
+  retryAt?: string;
+  stalledAt?: string;
 }
 
 // FindingSummary is the trimmed list row GET /api/findings ships: what the
@@ -387,11 +365,10 @@ export interface FindingSummary {
   attempts?: AttemptCounts;
   activeRun?: ActiveRun;
   lastFailureReason?: string;
-  failure?: Failure;
   completedAt?: string;
-  // stalled: a forge operation waits for a human retry (forgeErrors on the
-  // detail say which and why).
-  stalled?: boolean;
+  // problems: what is wrong, most pressing first (why it stopped, then forge
+  // requests that wait for a retry, then those patchy still retries).
+  problems?: Problem[];
   // authorization: verbs the requesting user may invoke on this finding.
   // Empty or absent means read-only; the action bar does not render.
   userActions?: ActionVerb[];
@@ -418,8 +395,6 @@ export interface Finding extends FindingSummary {
   // rateLimit: the tracking issue or the alert write-back is held by a GitHub
   // rate limit.
   rateLimit?: RateLimit;
-  // forgeErrors: forge operations that keep failing, retrying or stalled.
-  forgeErrors?: ForgeError[];
   enrichments?: Enrichment[];
   investigation?: InvestigationDetail;
   remediation?: RemediationDetail;

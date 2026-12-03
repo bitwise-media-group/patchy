@@ -47,7 +47,8 @@ The findings view has four parts:
   matches.
 - The list, showing each finding's severity, phase, confidence, verdict and age. The phase has a live dot while an agent
   run is active, and a `suspended` pill when the finding is suspended. A finding the pipeline gave up on shows its
-  outcome code under the phase (`commit_failed`, `timeout`, `no_repository`); hover it for the full reason.
+  outcome code under the phase (`commit_failed`, `timeout`, `no_repository`), and one waiting for a retry shows a
+  **Stalled** pill; hover either for the full reason.
 
 The list puts the most severe first. It loads 50 findings at a time, and more load as you scroll. Filtering happens on
 the server, so the counts in the summary, the rail and the filter always cover every finding, not just the loaded rows.
@@ -72,9 +73,12 @@ A completed remediation shows the merged PR. Terminal states show failure reason
 routes. The investigation and remediation tabs each end in a **Conversation** section; see
 [Agent conversations](#agent-conversations).
 
-**A finding that stopped says why on every tab.** When a finding is `Failed`, or handed off because patchy could not
-resolve a repository, a note under the header names the stage that failed, the attempt, the outcome code and the
-message, with a link to the tab that holds the failed run:
+**A finding says what is wrong on every tab.** Notes under the header list its problems, most pressing first, each in
+the same layout: what went wrong, a reason code, the message in GitHub's or the run's own words, what to do about it,
+what patchy does next, and a link to the tab that holds the stage. There are two kinds.
+
+**Why it stopped.** When a finding is `Failed`, or handed off because patchy could not resolve a repository, a note
+names the stage that failed, the attempt, the outcome code and the message:
 
 | Stage         | When                                                            | Links to      |
 | ------------- | --------------------------------------------------------------- | ------------- |
@@ -84,12 +88,15 @@ message, with a link to the tab that holds the failed run:
 | Review        | The pull request was closed without being merged                | Remediation   |
 
 The note appears only when the edge that ended the finding was a failure. A finding handed off by its verdict, or by
-someone closing its tracking issue, shows no note, even if an earlier attempt failed. The same stage and outcome code
-are in the finding's JSON as `failure`, next to the raw `lastFailureReason`.
+someone closing its tracking issue, shows no note, even if an earlier attempt failed.
 
-A finding that has not stopped but is stuck on a GitHub request shows that request's error in the same place: what
-failed, GitHub's reason, what to change, and whether patchy is still retrying or waits for **Retry**. The findings list
-marks such a finding **Stalled**. See [Forge errors](forge-errors.md).
+**A GitHub request that keeps failing.** A note names the request (fetching the repository, the tracking issue, the push
+or the pull request), GitHub's reason and what to change, and says whether patchy is still retrying or waits for
+**Retry**. The finding keeps its phase meanwhile. See [Forge errors](forge-errors.md).
+
+In the findings list, a stopped finding shows its outcome code under the phase (`commit_failed`, `no_repository`), and
+one waiting for **Retry** shows a **Stalled** pill; hover either for the full reason. The same list is in the finding's
+JSON as `problems`, next to the raw `lastFailureReason`, and `patchy describe finding` prints it with the same wording.
 
 ![A finding awaiting approval, with the action bar](../assets/images/status-finding-detail.jpg#only-dark)
 ![A finding awaiting approval, with the action bar](../assets/images/status-finding-detail-light.jpg#only-light)

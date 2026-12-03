@@ -296,3 +296,39 @@ func TestInvestigationHoldReasons(t *testing.T) {
 		})
 	}
 }
+
+// TestFindingProblems: describe words a finding's problems as the status
+// page does, says what patchy does next, and shows the raw last failure only
+// while it is not the reason the finding stopped.
+func TestFindingProblems(t *testing.T) {
+	stalled := metav1.NewTime(testClock.Add(-time.Hour))
+	f := &v1alpha1.Finding{ObjectMeta: metav1.ObjectMeta{Name: "gh-cs-orders-1", CreationTimestamp: stalled}}
+	f.Status.Phase = v1alpha1.PhaseRemediating
+	f.Status.LastFailureReason = "timeout: an earlier attempt"
+	f.Status.ForgeErrors = []v1alpha1.ForgeError{{
+		Operation: v1alpha1.ForgeOpPush, Reason: v1alpha1.ForgeReasonRuleViolation, Permanent: true,
+		Message: "Repository rule violations found", Hint: "Let the App bypass the ruleset.",
+		Attempts: 1, FirstFailedAt: stalled, LastFailedAt: stalled, StalledAt: &stalled,
+	}}
+	out := doc(func(d *printer.Doc) { render.FindingDetail(d, f, testClock, "") })
+	for _, want := range []string{
+		"Problem: Couldn't push the fix: a ruleset or branch protection rejected it",
+		"RuleViolation", "Repository rule violations found", "Let the App bypass the ruleset.",
+		"`patchy retry finding gh-cs-orders-1`", "timeout: an earlier attempt",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("describe is missing %q:\n%s", want, out)
+		}
+	}
+
+	// Failed: the problem says why, so the raw reason is not repeated.
+	f.Status.ForgeErrors = nil
+	f.Status.Phase = v1alpha1.PhaseFailed
+	f.Status.PhaseTimes = []v1alpha1.PhaseTime{{Phase: v1alpha1.PhaseRemediating}, {Phase: v1alpha1.PhaseFailed}}
+	f.Status.Attempts.Remediation = 2
+	f.Status.LastFailureReason = "commit_failed: commit.sh failed"
+	out = doc(func(d *printer.Doc) { render.FindingDetail(d, f, testClock, "") })
+	if !strings.Contains(out, "Problem: Remediation failed on attempt 2") || strings.Contains(out, "Last failure") {
+		t.Errorf("describe of a Failed finding:\n%s", out)
+	}
+}

@@ -56,10 +56,27 @@ const (
 	AnnotationRetry = "patchy.bitwisemedia.uk/retry"
 )
 
-// ForgeOpFetchRepository is the forge operation a Repository's forge error
-// records: resolving its head commit and downloading its tarball. The
-// investigation gate mirrors it onto the Finding under the same name.
-const ForgeOpFetchRepository = "fetch the repository"
+// The forge operations a ForgeError (and a RateLimitHold) names. Each reads
+// as the object of "Couldn't …", and each has one writer.
+const (
+	// ForgeOpFetchRepository: resolving a Repository's head commit and
+	// downloading its tarball (source-controller). The investigation gate
+	// mirrors it onto the Finding under the same name.
+	ForgeOpFetchRepository = "fetch the repository"
+	// ForgeOpResolveAlerts: reading back the alerts a tracking issue
+	// projects (integration-controller).
+	ForgeOpResolveAlerts = "resolve the alerts"
+	// ForgeOpOpenIssue: opening the tracking issue (integration-controller).
+	ForgeOpOpenIssue = "open the tracking issue"
+	// ForgeOpUpdateIssue: updating, commenting on or closing the tracking
+	// issue (integration-controller).
+	ForgeOpUpdateIssue = "update the tracking issue"
+	// ForgeOpPush: pushing the remediation's change (remediation-controller).
+	ForgeOpPush = "push the fix"
+	// ForgeOpPullRequest: opening the remediation's pull request
+	// (remediation-controller).
+	ForgeOpPullRequest = "open the pull request"
+)
 
 // Finalizers. The rollup finalizers guarantee no object is deleted before its
 // spend is aggregated into every scope (see FindingRollup); the jobs finalizer

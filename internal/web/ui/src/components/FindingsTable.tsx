@@ -8,7 +8,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import type { FindingSummary } from "../types";
 import { MAX_ROWS, type FindingsList } from "../findingsList";
-import { confidencePercent, DASH, failureText, formatAgo, formatConfidence, formatCount } from "../format";
+import { confidencePercent, DASH, formatAgo, formatConfidence, formatCount, isBlocked, problemText } from "../format";
 import { hrefForFinding } from "../router";
 import { shortName } from "../rollups";
 import { Icon } from "./icons";
@@ -20,6 +20,10 @@ const COLS = "lg:grid lg:grid-cols-[minmax(0,2.6fr)_0.8fr_1.2fr_0.8fr_0.8fr_0.7f
 function FindingRow({ finding }: { finding: FindingSummary }) {
   const advisory = finding.advisories[0] ?? finding.ruleID ?? finding.name;
   const confidence = finding.investigation?.confidence;
+  // The most pressing problem (the server sorts them): a stopped finding's
+  // outcome code, or Stalled for a forge request that waits for a retry.
+  const problem = finding.problems?.[0];
+  const blocked = isBlocked(finding.problems);
   return (
     <li
       class={`${COLS} relative border-b border-line px-5 py-3.5 last:border-b-0 hover:bg-[color-mix(in_oklab,var(--patchy-green)_4%,var(--patchy-surface))]`}
@@ -62,17 +66,16 @@ function FindingRow({ finding }: { finding: FindingSummary }) {
             <PhasePill phase={finding.phase} />
           )}
           {finding.suspend ? <Pill tone="amber">Suspended</Pill> : null}
-          {finding.failure?.outcome ? (
-            <span class="font-mono text-[11.5px] text-muted" title={failureText(finding.failure)}>
-              {finding.failure.outcome}
-            </span>
-          ) : null}
-          {finding.stalled ? (
-            <Pill tone="red" title="A forge request failed and waits for a retry">
+          {problem?.state === "blocked" ? (
+            <Pill tone="red" title={problemText(problem)}>
               Stalled
             </Pill>
+          ) : problem?.state === "stopped" && problem.code ? (
+            <span class="font-mono text-[11.5px] text-muted" title={problemText(problem)}>
+              {problem.code}
+            </span>
           ) : null}
-          {finding.activeRun && !finding.stalled ? (
+          {finding.activeRun && !blocked ? (
             <span class="inline-flex items-center gap-1.5 text-[12.5px] text-ink" title={`${finding.activeRun.kind} running`}>
               <span class="ps-live-dot" /> {finding.activeRun.kind}
             </span>

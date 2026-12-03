@@ -1,5 +1,5 @@
 import type { Finding } from "../types";
-import { DASH, formatDate, rateLimitText } from "../format";
+import { DASH, formatDate, isBlocked, rateLimitText } from "../format";
 import { Icon } from "./icons";
 import { ArchiveLink } from "./ArchiveLink";
 import { Markdown } from "./Markdown";
@@ -7,10 +7,6 @@ import { Pill, outcomeLabel } from "./Pills";
 import { PullRequestCard } from "./PullRequest";
 import { BudgetRows, RunAccountingRows } from "./RunUsage";
 import { Conversation } from "./Transcript";
-
-// REMEDIATION_OPS are the forge operations a remediation run performs
-// (remediation-controller's forgeErrors entries).
-const REMEDIATION_OPS: ReadonlySet<string> = new Set(["push the fix", "open the pull request"]);
 
 export function RemediationTab({ finding }: { finding: Finding }) {
   const rem = finding.remediation;
@@ -20,7 +16,7 @@ export function RemediationTab({ finding }: { finding: Finding }) {
   const inFlight = rem?.name !== undefined && finding.activeRun?.name === rem.name;
   // The push or the pull request failing: retrying, or stopped until a retry
   // (the panel above the tabs says why).
-  const blocked = finding.forgeErrors?.find((e) => REMEDIATION_OPS.has(e.operation));
+  const blocked = finding.problems?.find((p) => p.kind === "forge" && p.stage === "remediation");
   return (
     <div class="pt-5 pb-2">
       {finding.phase === "Remediated" ? (
@@ -44,8 +40,8 @@ export function RemediationTab({ finding }: { finding: Finding }) {
               <dt>Outcome</dt>
               <dd>
                 {inFlight && blocked ? (
-                  <Pill tone={blocked.stalledAt ? "red" : "amber"}>
-                    {blocked.stalledAt ? `Couldn't ${blocked.operation}` : `Retrying: ${blocked.operation}`}
+                  <Pill tone={blocked.state === "blocked" ? "red" : "amber"}>
+                    {blocked.state === "blocked" ? `Couldn't ${blocked.operation}` : `Retrying: ${blocked.operation}`}
                   </Pill>
                 ) : inFlight ? (
                   <Pill tone="amber">Opening pull request</Pill>
@@ -82,7 +78,7 @@ export function RemediationTab({ finding }: { finding: Finding }) {
             {rateLimitText(rem.rateLimit)}
           </div>
         ) : null}
-        {finding.activeRun && !inFlight && !finding.stalled ? (
+        {finding.activeRun && !inFlight && !isBlocked(finding.problems) ? (
           <p class="mt-3 inline-flex items-center gap-1.5 font-mono text-[12px] text-ink">
             <span class="ps-live-dot" /> {finding.activeRun.kind} <span class="ps-mono-tag">{finding.activeRun.name}</span> is
             running now.
@@ -136,9 +132,12 @@ export function RemediationTab({ finding }: { finding: Finding }) {
         </dl>
       </section>
 
-      {/* A stopped finding's failure is the FailureNote above every tab. This
+      {/* A stopped finding's failure is in Problems above every tab. This
           is the other case: the latest attempt failed and another is due. */}
-      {!finding.failure && rem?.outcome && rem.outcome !== "ok" && finding.lastFailureReason ? (
+      {!finding.problems?.some((p) => p.kind === "failure") &&
+      rem?.outcome &&
+      rem.outcome !== "ok" &&
+      finding.lastFailureReason ? (
         <div class="ps-note ps-note--red">
           <Icon name="alertTriangle" size={15} />
           {finding.lastFailureReason}

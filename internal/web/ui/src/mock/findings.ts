@@ -445,21 +445,22 @@ const findings: Finding[] = [
     ],
     firstObservedAt: "2026-07-20T11:03:12Z",
     tracking: { issueNumber: 212, url: "https://github.com/bitwise-media-group/toolchain/issues/212", state: "open" },
-    stalled: true,
-    forgeErrors: [
+    problems: [
       {
+        kind: "forge",
+        state: "blocked",
+        stage: "remediation",
         operation: "push the fix",
-        reason: "RuleViolation",
+        title: "Couldn't push the fix: a ruleset or branch protection rejected it",
+        code: "RuleViolation",
         message:
           "POST /repos/bitwise-media-group/toolchain/git/refs: 422 Repository rule violations found " +
           "Cannot create ref due to creations being restricted.",
         hint:
           "A repository ruleset or branch protection rejected the change. Let the patchy App bypass it, " +
           "or exempt patchy/** branches, then retry.",
-        permanent: true,
         attempts: 1,
-        firstFailedAt: "2026-07-21T07:41:55Z",
-        lastFailedAt: "2026-07-21T07:41:55Z",
+        since: "2026-07-21T07:41:55Z",
         stalledAt: "2026-07-21T07:41:55Z",
       },
     ],
@@ -761,13 +762,18 @@ const findings: Finding[] = [
     },
     attempts: { investigation: 2, remediation: 3 },
     lastFailureReason: "changeset_too_large: fix spans 3 packages and 41 files; exceeds the safe unattended-change budget",
-    failure: {
-      stage: "remediation",
-      run: "gh-cs-evolve-b8e3d6-rem-3",
-      attempt: 3,
-      outcome: "changeset_too_large",
-      message: "fix spans 3 packages and 41 files; exceeds the safe unattended-change budget",
-    },
+    problems: [
+      {
+        kind: "failure",
+        state: "stopped",
+        stage: "remediation",
+        title: "Remediation failed on attempt 3",
+        code: "changeset_too_large",
+        message: "fix spans 3 packages and 41 files; exceeds the safe unattended-change budget",
+        hint: "Fix the cause, then use Retry to queue a new remediation.",
+        run: "gh-cs-evolve-b8e3d6-rem-3",
+      },
+    ],
     completedAt: "2026-07-13T02:47:52Z",
   },
   {
@@ -853,7 +859,17 @@ const findings: Finding[] = [
     owners: [],
     priority: "high",
     lastFailureReason: "finding has no identifiable repository",
-    failure: { stage: "repository", outcome: "no_repository", message: "finding has no identifiable repository" },
+    problems: [
+      {
+        kind: "failure",
+        state: "stopped",
+        stage: "repository",
+        title: "No repository to work on",
+        code: "no_repository",
+        message: "finding has no identifiable repository",
+        hint: "Use Recheck to look for the finding's repository again, naming it if you know it.",
+      },
+    ],
     completedAt: "2026-07-15T10:12:42Z",
   },
   {

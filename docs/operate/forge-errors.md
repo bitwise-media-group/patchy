@@ -40,9 +40,10 @@ The finding keeps its phase. It does not fail or expire while it waits, and it g
   itself) or `stalledAt` (it waits for a retry);
 - `Stalled=True` among its conditions, with the stopped operation's reason and hint;
 - a `ForgeError` event on each failure (`kubectl describe finding <name>`, or the Remediation or Repository);
-- on the [status page](status-page.md), a red **Couldn't …** panel on the finding with the hint and GitHub's words, and
-  a **Stalled** pill in the findings list;
-- in [`patchy describe finding`](cli.md), a **Forge error** section;
+- on the [status page](status-page.md), a **Couldn't …** note under the finding's header with GitHub's words and the
+  hint (red once patchy stops retrying), in the same layout as a failed finding's note, and a **Stalled** pill in the
+  findings list;
+- in [`patchy describe finding`](cli.md), a **Problem: Couldn't …** section with the same wording;
 - on the tracking issue, a one-time comment when the fetch, the push or the pull request stops, with what to fix and how
   to retry. The tracking issue's own failures cannot be posted there; they show on the status page and in the CLI.
 

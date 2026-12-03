@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { availableActions } from "./actions";
-import type { Finding } from "./types";
+import type { Finding, Problem } from "./types";
 
 const done = "2026-07-14T04:20:44Z";
 
@@ -59,24 +59,26 @@ describe("availableActions on hand-offs", () => {
 // A stalled forge operation (internal/action: RetryAvailable/RetryPending)
 // takes a retry in whatever phase the finding waits in.
 describe("availableActions on forge errors", () => {
-  const stalledPush = {
+  const stalledPush: Problem = {
+    kind: "forge",
+    state: "blocked",
+    stage: "remediation",
     operation: "push the fix",
-    reason: "RuleViolation" as const,
+    title: "Couldn't push the fix: a ruleset or branch protection rejected it",
+    code: "RuleViolation",
     attempts: 1,
-    firstFailedAt: done,
-    lastFailedAt: done,
     stalledAt: done,
   };
 
   test("a stalled push offers retry while Remediating", () => {
-    const f = finding({ phase: "Remediating", forgeErrors: [stalledPush] });
+    const f = finding({ phase: "Remediating", problems: [stalledPush] });
     expect(availableActions(f)).toContain("retry");
   });
 
   test("a retry made after the stall hides the button", () => {
     const f = finding({
       phase: "Remediating",
-      forgeErrors: [stalledPush],
+      problems: [stalledPush],
       retry: { by: "alice", at: "2026-07-14T05:00:00Z" },
     });
     expect(availableActions(f)).not.toContain("retry");
@@ -85,7 +87,7 @@ describe("availableActions on forge errors", () => {
   test("an operation still retrying by itself offers no retry", () => {
     const f = finding({
       phase: "Remediating",
-      forgeErrors: [{ ...stalledPush, stalledAt: undefined, retryAt: "2026-07-14T04:30:00Z" }],
+      problems: [{ ...stalledPush, state: "retrying", stalledAt: undefined, retryAt: "2026-07-14T04:30:00Z" }],
     });
     expect(availableActions(f)).not.toContain("retry");
   });

@@ -664,8 +664,8 @@ func (r *RemediationReconciler) recordResult(
 
 // The forge writes a remediation can wait on, as RateLimitHold operations.
 const (
-	opPush        = "push the fix"
-	opPullRequest = "open the pull request"
+	opPush        = v1alpha1.ForgeOpPush
+	opPullRequest = v1alpha1.ForgeOpPullRequest
 )
 
 // forgeStepError tags a succeed error with the forge write it came from.

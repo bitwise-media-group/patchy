@@ -46,7 +46,9 @@ function pending(f: Finding, req: { at: string } | undefined): boolean {
 // stalledRetryable reports a forge operation patchy has stopped retrying
 // with no human retry since (api ForgeRetryRequested): a retry resumes it.
 export function stalledRetryable(f: Finding): boolean {
-  return (f.forgeErrors ?? []).some((e) => !!e.stalledAt && !(f.retry && f.retry.at > e.stalledAt));
+  return (f.problems ?? []).some(
+    (p) => p.state === "blocked" && !!p.stalledAt && !(f.retry && f.retry.at > p.stalledAt),
+  );
 }
 
 // revivable reports a handed-off finding an approval can actually revive:

@@ -321,9 +321,9 @@ func (r *FindingReconciler) forgeRecovered(ctx context.Context, fnd *v1alpha1.Fi
 
 // The GitHub writes a projection can wait on, as RateLimitHold operations.
 const (
-	opResolveAlerts = "resolve the alerts"
-	opOpenIssue     = "open the tracking issue"
-	opUpdateIssue   = "update the tracking issue"
+	opResolveAlerts = v1alpha1.ForgeOpResolveAlerts
+	opOpenIssue     = v1alpha1.ForgeOpOpenIssue
+	opUpdateIssue   = v1alpha1.ForgeOpUpdateIssue
 )
 
 // rateLimited handles a reconcile error. A GitHub rate limit requeues the

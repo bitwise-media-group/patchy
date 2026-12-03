@@ -8,14 +8,13 @@
 // (scale.ts), so a repository filtered here also exists on the metrics page.
 
 import type {
-  Failure,
-  FailureStage,
   Finding,
   HoldReason,
   InvestigationSummary,
   Level,
   Phase,
   PhaseTime,
+  Problem,
   Rating,
   Recommendation,
   RemediationSummary,
@@ -103,11 +102,23 @@ const REM_FAILURES = [
 ];
 const INV_FAILURES = ["timeout: investigation exceeded its wall-clock budget", "error: the agent exited without a report"];
 
-// failureOf builds the failure the server derives (internal/failure) from a
+// failureOf builds the problem the server derives (internal/problem) from a
 // run that ended the finding and its "outcome: message" reason.
-function failureOf(stage: FailureStage, run: string, attempt: number, reason: string): Failure {
+function failureOf(stage: "investigation" | "remediation", run: string, attempt: number, reason: string): Problem {
   const i = reason.indexOf(": ");
-  return { stage, run, attempt, outcome: reason.slice(0, i), message: reason.slice(i + 2) };
+  return {
+    kind: "failure",
+    state: "stopped",
+    stage,
+    title: `${stage === "investigation" ? "Investigation" : "Remediation"} failed on attempt ${attempt}`,
+    code: reason.slice(0, i),
+    message: reason.slice(i + 2),
+    hint:
+      stage === "investigation"
+        ? "Fix the cause, then use Retry to start a new investigation."
+        : "Fix the cause, then use Retry to queue a new remediation.",
+    run,
+  };
 }
 
 // Where the backlog sits: mostly waiting for investigation or done, a few
@@ -334,7 +345,7 @@ function backlogFinding(rand: () => number, repos: string[], taken: Set<string>)
   if (phase === "Failed" && failedFrom === "Investigating") {
     const reason = pick(rand, INV_FAILURES);
     f.lastFailureReason = reason;
-    f.failure = failureOf("investigation", `${name}-inv-${invAttempts}`, invAttempts, reason);
+    f.problems = [failureOf("investigation", `${name}-inv-${invAttempts}`, invAttempts, reason)];
   }
 
   if (phase === "Remediating") {
@@ -357,7 +368,7 @@ function backlogFinding(rand: () => number, repos: string[], taken: Set<string>)
     if (!ok) {
       const reason = pick(rand, REM_FAILURES);
       f.lastFailureReason = reason;
-      f.failure = failureOf("remediation", `${name}-rem-${remAttempts}`, remAttempts, reason);
+      f.problems = [failureOf("remediation", `${name}-rem-${remAttempts}`, remAttempts, reason)];
     }
   }
   if (phase === "InReview" || phase === "Remediated") {

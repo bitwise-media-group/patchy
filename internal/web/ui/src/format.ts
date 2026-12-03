@@ -1,6 +1,6 @@
 // Formatting helpers. Absent figures render as a dash, never as false zeros.
 
-import type { Failure, ForgeError, HoldReason, Level, Phase, RateLimit, Recommendation, Usage } from "./types";
+import type { HoldReason, Level, Phase, Problem, RateLimit, Recommendation, Usage } from "./types";
 
 export const DASH = "–";
 
@@ -120,25 +120,16 @@ export function rateLimitText(hold: RateLimit, now = Date.now()): string {
   return `Held by ${by}. patchy will ${what} at ${formatDate(hold.until)} (${formatIn(hold.until, now)}).`;
 }
 
-// failureHeadline names what stopped a finding: "Remediation failed on
-// attempt 2", "No repository to work on".
-export function failureHeadline(f: Failure): string {
-  switch (f.stage) {
-    case "repository":
-      return "No repository to work on";
-    case "review":
-      return "Pull request closed without merging";
-    default: {
-      const stage = f.stage === "investigation" ? "Investigation" : "Remediation";
-      return f.attempt ? `${stage} failed on attempt ${f.attempt}` : `${stage} failed`;
-    }
-  }
+// isBlocked reports a problem that waits for a person: a forge request
+// patchy stopped retrying.
+export function isBlocked(problems: Problem[] | undefined): boolean {
+  return (problems ?? []).some((p) => p.state === "blocked");
 }
 
-// failureTab is the detail tab that holds the failed stage's runs, or null
-// when no tab says more than the failure itself.
-export function failureTab(f: Failure): "investigation" | "remediation" | null {
-  switch (f.stage) {
+// problemTab is the detail tab that holds the problem's stage, or null when
+// no tab says more than the problem itself.
+export function problemTab(p: Problem): "investigation" | "remediation" | null {
+  switch (p.stage) {
     case "investigation":
       return "investigation";
     case "remediation":
@@ -149,43 +140,30 @@ export function failureTab(f: Failure): "investigation" | "remediation" | null {
   }
 }
 
-// failureText is the one-line form for a tooltip: the headline, the outcome
-// code and the message, cut to max characters.
-export function failureText(f: Failure, max = 240): string {
-  let s = failureHeadline(f);
-  if (f.outcome) s += ` (${f.outcome})`;
-  if (f.message && f.stage !== "review") s += `: ${f.message.replace(/\s+/g, " ").trim()}`;
+// problemText is the one-line form for a tooltip: the title, the code and
+// the message, cut to max characters.
+export function problemText(p: Problem, max = 240): string {
+  let s = p.title;
+  if (p.code) s += ` (${p.code})`;
+  if (p.message) s += `: ${p.message.replace(/\s+/g, " ").trim()}`;
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
-// FORGE_REASON_TITLES says, in a phrase, why a forge request failed.
-const FORGE_REASON_TITLES: Record<ForgeError["reason"], string> = {
-  Unauthorized: "the forge rejected patchy's credential",
-  Forbidden: "patchy lacks the permission",
-  NotInstalled: "the App is not installed on the repository",
-  NotFound: "the forge could not find it",
-  Gone: "it was deleted or turned off",
-  Archived: "the repository is archived",
-  RuleViolation: "a ruleset or branch protection rejected it",
-  Invalid: "the forge rejected the request",
-  Unavailable: "the forge is unavailable",
-};
-
-// forgeErrorTitle heads a forge error: "Couldn't push the fix: a ruleset or
-// branch protection rejected it".
-export function forgeErrorTitle(e: ForgeError): string {
-  return `Couldn't ${e.operation}: ${FORGE_REASON_TITLES[e.reason] ?? e.reason}`;
-}
-
-// forgeErrorStatus says what happens next: patchy retries by itself, or
-// waits for a human retry.
-export function forgeErrorStatus(e: ForgeError, now = Date.now()): string {
-  const tries = e.attempts === 1 ? "1 attempt" : `${e.attempts} attempts`;
-  if (e.stalledAt) {
-    return `patchy stopped retrying after ${tries}. Fix the cause, then use Retry.`;
+// problemStatus says what happens next for a forge request: patchy retries
+// by itself, or waits for a human retry. Empty for a stopped finding, whose
+// hint says what to do.
+export function problemStatus(p: Problem, now = Date.now()): string {
+  const n = p.attempts ?? 0;
+  const tries = n === 1 ? "1 attempt" : `${n} attempts`;
+  switch (p.state) {
+    case "blocked":
+      return `patchy stopped retrying after ${tries}. Fix the cause, then use Retry.`;
+    case "retrying":
+      if (!p.retryAt || new Date(p.retryAt).getTime() <= now) return `Retrying shortly (${tries} so far).`;
+      return `Retrying at ${formatDate(p.retryAt)} (${formatIn(p.retryAt, now)}, ${tries} so far).`;
+    default:
+      return "";
   }
-  if (!e.retryAt || new Date(e.retryAt).getTime() <= now) return `Retrying shortly (${tries} so far).`;
-  return `Retrying at ${formatDate(e.retryAt)} (${formatIn(e.retryAt, now)}, ${tries} so far).`;
 }
 
 // formatConfidence renders the CRD's decimal string ("0.93") as "93%".

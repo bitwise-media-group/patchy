@@ -15,7 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
-	"github.com/bitwise-media-group/patchy/internal/failure"
+	"github.com/bitwise-media-group/patchy/internal/problem"
 	"github.com/bitwise-media-group/patchy/internal/report"
 	"github.com/bitwise-media-group/patchy/internal/stats"
 	"github.com/bitwise-media-group/patchy/internal/version"
@@ -91,13 +91,10 @@ type FindingSummary struct {
 	Attempts          *Attempts             `json:"attempts,omitempty"`
 	ActiveRun         *ActiveRun            `json:"activeRun,omitempty"`
 	LastFailureReason string                `json:"lastFailureReason,omitempty"`
-	// Failure says why a Failed or HandedOff finding stopped, when the
-	// pipeline gave up on it (internal/failure).
-	Failure     *Failure `json:"failure,omitempty"`
-	CompletedAt string   `json:"completedAt,omitempty"`
-	// Stalled is set while a forge operation waits for a human retry (the
-	// Stalled condition); the detail's forgeErrors say which and why.
-	Stalled bool `json:"stalled,omitempty"`
+	CompletedAt       string                `json:"completedAt,omitempty"`
+	// Problems is what is wrong with the finding (internal/problem): why it
+	// stopped, and the forge requests that keep failing.
+	Problems []Problem `json:"problems,omitempty"`
 	// UserActions are the verbs the requesting user may invoke; the client
 	// intersects them with the state machine. Absent means read-only.
 	UserActions []string `json:"userActions,omitempty"`
@@ -157,12 +154,8 @@ type Finding struct {
 	TotalUsage        *Usage     `json:"totalUsage,omitempty"`
 	ActiveRun         *ActiveRun `json:"activeRun,omitempty"`
 	LastFailureReason string     `json:"lastFailureReason,omitempty"`
-	Failure           *Failure   `json:"failure,omitempty"`
 	CompletedAt       string     `json:"completedAt,omitempty"`
-	Stalled           bool       `json:"stalled,omitempty"`
-	// ForgeErrors are the forge operations that keep failing: retrying with
-	// backoff, or stalled until a human retry.
-	ForgeErrors []ForgeError `json:"forgeErrors,omitempty"`
+	Problems          []Problem  `json:"problems,omitempty"`
 	// UserActions are the verbs the requesting user may invoke; the client
 	// intersects them with the state machine. Absent means read-only.
 	UserActions []string `json:"userActions,omitempty"`
@@ -250,40 +243,6 @@ type RateLimit struct {
 	Operation string `json:"operation,omitempty"`
 }
 
-// ForgeError is a forge operation that keeps failing (the api ForgeError):
-// what failed and why, what to fix, and whether patchy still retries it.
-type ForgeError struct {
-	Operation     string `json:"operation"`
-	Reason        string `json:"reason"`
-	Message       string `json:"message,omitempty"`
-	Hint          string `json:"hint,omitempty"`
-	Permanent     bool   `json:"permanent,omitempty"`
-	Attempts      int32  `json:"attempts"`
-	FirstFailedAt string `json:"firstFailedAt"`
-	LastFailedAt  string `json:"lastFailedAt"`
-	// RetryAt is when patchy tries again by itself; absent once stalled.
-	RetryAt string `json:"retryAt,omitempty"`
-	// StalledAt is when patchy stopped retrying; a retry resumes it.
-	StalledAt string `json:"stalledAt,omitempty"`
-}
-
-// wireForgeErrors converts the finding's forge errors; none stays absent.
-func wireForgeErrors(in []v1alpha1.ForgeError) []ForgeError {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make([]ForgeError, 0, len(in))
-	for _, e := range in {
-		out = append(out, ForgeError{
-			Operation: e.Operation, Reason: e.Reason, Message: e.Message, Hint: e.Hint,
-			Permanent: e.Permanent, Attempts: e.Attempts,
-			FirstFailedAt: stamp(e.FirstFailedAt), LastFailedAt: stamp(e.LastFailedAt),
-			RetryAt: stampPtr(e.RetryAt), StalledAt: stampPtr(e.StalledAt),
-		})
-	}
-	return out
-}
-
 // wireRateLimit converts a rate-limit hold; nil stays absent.
 func wireRateLimit(h *v1alpha1.RateLimitHold) *RateLimit {
 	if h == nil {
@@ -292,26 +251,44 @@ func wireRateLimit(h *v1alpha1.RateLimitHold) *RateLimit {
 	return &RateLimit{Until: stamp(h.Until), Reason: h.Reason, Operation: h.Operation}
 }
 
-// Failure is why a finding stopped (failure.Failure): the stage that failed,
-// the failed run and its attempt, the outcome code and the message. The
-// lastFailureReason string alone can be an earlier attempt's, and does not
-// say which stage wrote it.
-type Failure struct {
-	Stage   string `json:"stage"`
-	Run     string `json:"run,omitempty"`
-	Attempt int32  `json:"attempt,omitempty"`
-	Outcome string `json:"outcome,omitempty"`
-	Message string `json:"message,omitempty"`
+// Problem is one thing wrong with a finding (problem.Problem): why it
+// stopped, or a forge request that keeps failing. The server writes the
+// title and the hint, so the status page and the CLI say the same thing.
+type Problem struct {
+	// Kind is failure or forge.
+	Kind string `json:"kind"`
+	// State is retrying (patchy retries by itself), blocked (it waits for a
+	// human retry) or stopped (the finding stopped).
+	State string `json:"state"`
+	// Stage is repository, tracking, investigation, remediation or review.
+	Stage     string `json:"stage,omitempty"`
+	Operation string `json:"operation,omitempty"`
+	Title     string `json:"title"`
+	Code      string `json:"code,omitempty"`
+	Message   string `json:"message,omitempty"`
+	Hint      string `json:"hint,omitempty"`
+	Run       string `json:"run,omitempty"`
+	Attempts  int32  `json:"attempts,omitempty"`
+	Since     string `json:"since,omitempty"`
+	RetryAt   string `json:"retryAt,omitempty"`
+	StalledAt string `json:"stalledAt,omitempty"`
 }
 
-// wireFailure explains a stopped finding; nil while it is in progress or
-// when it stopped for a reason that is not a failure.
-func wireFailure(f *v1alpha1.Finding) *Failure {
-	d := failure.Describe(f)
-	if d == nil {
+// wireProblems lists what is wrong with f; nothing stays absent.
+func wireProblems(f *v1alpha1.Finding) []Problem {
+	ps := problem.Of(f)
+	if len(ps) == 0 {
 		return nil
 	}
-	return &Failure{Stage: string(d.Stage), Run: d.Run, Attempt: d.Attempt, Outcome: d.Outcome, Message: d.Message}
+	out := make([]Problem, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, Problem{
+			Kind: string(p.Kind), State: string(p.State), Stage: string(p.Stage), Operation: p.Operation,
+			Title: p.Title, Code: p.Code, Message: p.Message, Hint: p.Hint, Run: p.Run, Attempts: p.Attempts,
+			Since: stampPtr(p.Since), RetryAt: stampPtr(p.RetryAt), StalledAt: stampPtr(p.StalledAt),
+		})
+	}
+	return out
 }
 
 // Enrichment is one enhancer contribution.
@@ -915,9 +892,8 @@ func projectFindingSummary(f *v1alpha1.Finding, verbs []string) FindingSummary {
 		Attempts:          wireAttempts(st.Attempts),
 		ActiveRun:         wireActiveRun(st.ActiveRun),
 		LastFailureReason: st.LastFailureReason,
-		Failure:           wireFailure(f),
 		CompletedAt:       stampPtr(st.CompletedAt),
-		Stalled:           len(v1alpha1.StalledForgeErrors(f)) > 0,
+		Problems:          wireProblems(f),
 		UserActions:       verbs,
 	}
 }
@@ -948,9 +924,8 @@ func projectFinding(f *v1alpha1.Finding, verbs []string) Finding {
 		Attempts:          wireAttempts(st.Attempts),
 		ActiveRun:         wireActiveRun(st.ActiveRun),
 		LastFailureReason: st.LastFailureReason,
-		Failure:           wireFailure(f),
 		CompletedAt:       stampPtr(st.CompletedAt),
-		Stalled:           len(v1alpha1.StalledForgeErrors(f)) > 0,
+		Problems:          wireProblems(f),
 		UserActions:       verbs,
 	}
 	for _, a := range spec.Alerts {
@@ -989,7 +964,6 @@ func projectFinding(f *v1alpha1.Finding, verbs []string) Finding {
 		out.PhaseTimes = append(out.PhaseTimes, PhaseTime{Phase: string(pt.Phase), At: stamp(pt.At)})
 	}
 	out.RateLimit = wireRateLimit(st.RateLimit)
-	out.ForgeErrors = wireForgeErrors(st.ForgeErrors)
 	if st.Tracking != nil {
 		out.Tracking = &Tracking{
 			IssueNumber: st.Tracking.IssueNumber,

@@ -201,8 +201,13 @@ completions/        GENERATED shell completions. They are committed so the Homeb
   Finding `forgeErrors`, Remediation), and a Finding `spec.retry` made after the stall resumes only that step. Rate
   limits are not forge errors (`ghclient.LimitOf`).
 - `failure`: why a Failed or HandedOff finding stopped (stage, run, attempt, outcome code, message), derived from the
-  phase log so an earlier attempt's `lastFailureReason` never shows as the current reason. The status page and the
-  tracking issue's failure notice read it.
+  phase log so an earlier attempt's `lastFailureReason` never shows as the current reason. The tracking issue's failure
+  notice reads it.
+- `problem`: the one account of what is wrong with a finding, for every reader (the status page's notes and list, and
+  `patchy describe finding`). `Of` turns `failure.Describe` and `status.forgeErrors` into one sorted list of Problems
+  (kind, state retrying/blocked/stopped, stage, title, code, message, hint), so readers never word them separately.
+  The two sources stay separate in the API (history versus retry state); rate-limit holds are not problems. Forge
+  operation names live in `api/v1alpha1` (`ForgeOp*`), so it can place each in a stage.
 - `schedule`, `priority`, `stats`: pure logic. Slot picking with aging so nothing starves, the 0–100 scheduling score,
   and rollup delta arithmetic with OTel taps.
 - `labels`: the small set of human-facing labels the issue projection writes. It is one-way: labels are never parsed

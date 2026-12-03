@@ -116,8 +116,9 @@ the pull request) handles failures the same way:
 
 - **The real reason, where you look.** GitHub's own error, the rule a ruleset violation broke among it, is classified
   (`RuleViolation`, `Forbidden`, `NotInstalled`, `Archived` and so on) and recorded on the finding with a hint saying
-  what to change. The status page shows it on the finding, the findings list marks the finding **Stalled**,
-  `patchy describe finding` prints it, and the tracking issue gets a comment when a fetch, push or pull request stops.
+  what to change. The status page shows it on the finding, in the same note as a failed finding's reason, the findings
+  list marks the finding **Stalled**, `patchy describe finding` prints it in the same words, and the tracking issue gets
+  a comment when a fetch, push or pull request stops.
 - **No endless retries.** A temporary failure (a `5xx`, a timeout) is retried with backoff for an hour
   (`config.forgeRetryWindow`). A permanent one stops at once. Either way patchy then makes no more requests for that
   step.

@@ -10,6 +10,7 @@ import (
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/cmd/patchy/internal/printer"
+	"github.com/bitwise-media-group/patchy/internal/problem"
 )
 
 // BackfillRequestDetail renders everything known about one backfill request:
@@ -46,11 +47,11 @@ func BackfillRequestDetail(d *printer.Doc, b *v1alpha1.BackfillRequest, now time
 		d.Fieldf("Attempts", "%d", b.Status.Attempts)
 	}
 	d.Field("Last attempt", Timestamp(b.Status.LastAttemptAt, now)).
-		Field("Completed", Timestamp(b.Status.CompletedAt, now)).
-		Field("Error", b.Status.Error)
+		Field("Completed", Timestamp(b.Status.CompletedAt, now))
 	if b.Status.Truncated {
 		d.Field("Truncated", "yes: the walk hit the page budget; request again with a narrower --repo prefix")
 	}
+	Problems(d, problem.OfBackfill(b), now, "file the backfill again")
 }
 
 // BackfillVia names the grant that authorized the request. An empty via is

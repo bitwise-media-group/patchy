@@ -73,4 +73,10 @@ describe("problems", () => {
   test("a stopped finding has no status line: its hint says what to do", () => {
     expect(problemStatus(failed, now)).toBe("");
   });
+
+  test("a sweep patchy reruns by itself says so, without counting attempts", () => {
+    const sweep: Problem = { kind: "error", state: "retrying", stage: "delivery", title: "Couldn't sweep" };
+    expect(problemStatus(sweep, now)).toBe("patchy tries again by itself.");
+    expect(problemStatus({ ...sweep, state: "skipped" }, now)).toBe("");
+  });
 });

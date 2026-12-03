@@ -89,3 +89,21 @@ Closing the tracking issue while a push waits hands the finding off as usual, an
 - **The App is not installed on the repository.** Add the repository to the installation (or install the App on the
   organisation).
 - **The repository is archived.** Unarchive it and retry, or close the tracking issue to hand the finding off.
+
+## Outside a finding
+
+Some forge requests run where there is no finding to record onto: the work of an Integration, or of a backfill. Those
+report their problems on the object that did the work, in the same shape and the same words as a finding's:
+
+- on the [status page](status-page.md#configuration), in a note on the Integration's card in the configuration view,
+  which also feeds the health summary at the top;
+- in [`patchy describe integration`](cli.md) and `patchy describe backfillrequest`, as **Problem: …** sections.
+
+When a request fails for many objects at once (every repository a backfill could not list, say), patchy does not write
+one record per object. Status holds a summary instead: one entry per operation and reason, with how many objects failed,
+the first message, and up to ten of their names. It stays the same size at fifteen thousand repositories as at fifteen.
+The controller still logs one line per object, and records one `ForgeError` warning event per kind of failure.
+
+| Work                      | Recorded on                                 | What happens                                         |
+| ------------------------- | ------------------------------------------- | ---------------------------------------------------- |
+| the failed-delivery sweep | the Integration (`status.redelivery.error`) | the sweep runs again at the Integration's next check |

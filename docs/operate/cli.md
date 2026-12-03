@@ -147,7 +147,12 @@ mean the same thing on every kind, so those do apply. `-o json` and `-o yaml` gi
 ```sh
 patchy describe finding my-finding               # state, timeline, owners, alerts, runs, spend
 patchy describe investigation my-finding-inv-1
+patchy describe integration gh                   # credential, last sweep, and what is wrong
 ```
+
+Every `describe` that has something wrong to report ends with **Problem: …** sections, worded as the status page words
+them: a finding's failure and forge errors, an Integration's failing sweep, a backfill's failed walk and the
+repositories it skipped. See [Forge errors](forge-errors.md).
 
 ## Reviewing an agent's work
 
@@ -252,8 +257,8 @@ Watch it with:
 ```
 
 `patchy describe backfillrequest <name>` shows the phase (`Pending`, then `Complete` or `Failed`), the listed and
-ingested counts, and the last error. Watch for `truncated`: it means the page budget ran out, and you need a request
-with a narrower `--repo` prefix to reach the rest. Finished requests expire on a TTL.
+ingested counts, and what went wrong as **Problem: …** sections. Watch for `truncated`: it means the page budget ran
+out, and you need a request with a narrower `--repo` prefix to reach the rest. Finished requests expire on a TTL.
 
 ### Asking for a backfill
 

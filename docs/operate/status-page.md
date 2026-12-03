@@ -205,6 +205,9 @@ namespace's configured Integrations, Forges, and derived context enhancers, with
 - readiness
 - the failed-delivery sweep's last outcome
 - the [manual backfill](../integrations/sources/github.md#the-manual-backfill) trigger with its latest request's report
+- what is wrong with the Integration's own work, in the same note a finding's problems use: a failing sweep, a backfill
+  that failed or skipped repositories, a demo reset that left objects behind (see
+  [Forge errors](forge-errors.md#outside-a-finding)). Each note also feeds the health summary.
 
 The nav link appears only for users granted `get` on `integrations`. The page is read-only apart from the backfill
 trigger. You manage the resources themselves in the cluster.

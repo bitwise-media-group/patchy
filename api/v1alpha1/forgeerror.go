@@ -186,3 +186,60 @@ func RetryPending(f *Finding) bool {
 	}
 	return false
 }
+
+// Bounds on a ForgeErrorSummary list, so status stays small however large
+// the estate.
+const (
+	// MaxForgeErrorSummaries bounds a list: one entry per (operation,
+	// reason), which is a handful in practice.
+	MaxForgeErrorSummaries = 32
+	// MaxForgeErrorSamples bounds the object names one entry keeps.
+	MaxForgeErrorSamples = 10
+)
+
+// ForgeErrorSummary tallies one forge operation's failures for one reason
+// across many objects: the repositories a backfill skipped, the issues and
+// alerts a demo reset left behind. Status holds summaries, never one entry
+// per object, so it stays bounded at any estate size: one entry per
+// (operation, reason), a count, one sample message and a few sample object
+// names. Every object still gets its own log line.
+type ForgeErrorSummary struct {
+	// Operation is what failed, as a verb phrase ("list the alerts").
+	Operation string `json:"operation"`
+	// Reason classifies the failures.
+	// +kubebuilder:validation:Enum=Unauthorized;Forbidden;NotInstalled;NotFound;Gone;Archived;RuleViolation;Invalid;Unavailable
+	Reason string `json:"reason"`
+	// Permanent marks failures that retrying cannot fix by themselves.
+	// +optional
+	Permanent bool `json:"permanent,omitempty"`
+	// Hint says what an operator should change.
+	// +optional
+	// +kubebuilder:validation:MaxLength=1024
+	Hint string `json:"hint,omitempty"`
+	// Count is how many objects failed this way.
+	// +kubebuilder:validation:Minimum=1
+	Count int32 `json:"count"`
+	// FirstFailedAt is the first failure the entry covers.
+	FirstFailedAt metav1.Time `json:"firstFailedAt"`
+	// LastFailedAt is the latest.
+	LastFailedAt metav1.Time `json:"lastFailedAt"`
+	// Message is the forge's own explanation of the first failure.
+	// +optional
+	// +kubebuilder:validation:MaxLength=512
+	Message string `json:"message,omitempty"`
+	// Samples names up to ten of the objects that failed ("acme/api",
+	// "acme/api#12", "acme/api alert 7").
+	// +optional
+	// +kubebuilder:validation:MaxItems=10
+	// +kubebuilder:validation:items:MaxLength=256
+	Samples []string `json:"samples,omitempty"`
+}
+
+// ForgeErrorCount totals the failures a summary list covers.
+func ForgeErrorCount(list []ForgeErrorSummary) int32 {
+	var n int32
+	for _, s := range list {
+		n += s.Count
+	}
+	return n
+}

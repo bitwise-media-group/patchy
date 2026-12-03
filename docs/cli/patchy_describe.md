@@ -4,7 +4,9 @@ Show the full detail of one resource
 
 ### Synopsis
 
-Show everything known about one resource: state, timeline, and what can be done to it.
+Show everything known about one resource: state, timeline, what can be done to it, and what
+is wrong with it, as the status page words it. Findings, investigations, remediations,
+backfill requests and integrations have their own view; other kinds print as YAML.
 
 ```
 patchy describe <resource> <name> [flags]
@@ -16,6 +18,7 @@ patchy describe <resource> <name> [flags]
   patchy describe finding my-finding
   patchy describe investigation my-finding-inv-1
   patchy describe backfillrequest backfill-x7k2p
+  patchy describe integration gh
 ```
 
 ### Options

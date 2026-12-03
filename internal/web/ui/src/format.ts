@@ -150,8 +150,8 @@ export function problemText(p: Problem, max = 240): string {
 }
 
 // problemStatus says what happens next for a forge request: patchy retries
-// by itself, or waits for a human retry. Empty for a stopped finding, whose
-// hint says what to do.
+// by itself, or waits for a human retry. Empty for stopped and skipped work,
+// whose hint says what to do.
 export function problemStatus(p: Problem, now = Date.now()): string {
   const n = p.attempts ?? 0;
   const tries = n === 1 ? "1 attempt" : `${n} attempts`;
@@ -159,6 +159,7 @@ export function problemStatus(p: Problem, now = Date.now()): string {
     case "blocked":
       return `patchy stopped retrying after ${tries}. Fix the cause, then use Retry.`;
     case "retrying":
+      if (n === 0 && !p.retryAt) return "patchy tries again by itself.";
       if (!p.retryAt || new Date(p.retryAt).getTime() <= now) return `Retrying shortly (${tries} so far).`;
       return `Retrying at ${formatDate(p.retryAt)} (${formatIn(p.retryAt, now)}, ${tries} so far).`;
     default:

@@ -18,6 +18,10 @@ screenshots:
   # what to change, and the Retry that pushes the kept fix.
   - name: forge-error-stalled
     hash: "#/finding/gh-cs-toolchain-2b7e91"
+  # An Integration whose latest backfill skipped the repositories the App
+  # may not list: the note on its card, and the health summary above it.
+  - name: integration-problems
+    hash: "#/config"
 ---
 
 <!--
@@ -132,6 +136,27 @@ See [Forge errors](../operate/forge-errors.md) for the classification, where eac
 
 ![A remediation whose push a ruleset blocks](../assets/images/whats-new/0.16.2/forge-error-stalled.jpg#only-dark)
 ![A remediation whose push a ruleset blocks](../assets/images/whats-new/0.16.2/forge-error-stalled-light.jpg#only-light)
+
+## Integrations and backfills say what went wrong too
+
+Some of patchy's GitHub work happens where there is no finding to show an error on: the Integration's sweep for failed
+webhook deliveries, a backfill walking a repository's alerts, the demo reset. Their failures used to be a line of text
+in a corner of the configuration view, or only a controller log line.
+
+Now they are reported like a finding's problems, in the same note and the same words:
+
+- **On the configuration view.** The Integration's card carries a note for each problem (GitHub's message, what to
+  change, and what patchy does next), and the health summary at the top lists it.
+- **In the CLI.** `patchy describe integration` is new: it shows the credential's state, the last sweep and the
+  Integration's problems. `patchy describe backfillrequest` shows its walk's problems the same way.
+- **Bounded at any size.** When a request fails for many objects at once, status keeps one summary per kind of failure
+  (how many, the first message, and up to ten of the names), never one entry per object, so it stays small at fifteen
+  thousand repositories.
+
+See [Forge errors](../operate/forge-errors.md#outside-a-finding).
+
+![An Integration whose backfill skipped repositories](../assets/images/whats-new/0.16.2/integration-problems.jpg#only-dark)
+![An Integration whose backfill skipped repositories](../assets/images/whats-new/0.16.2/integration-problems-light.jpg#only-light)
 
 ## Upgrading
 

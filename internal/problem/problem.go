@@ -5,6 +5,7 @@ package problem
 
 import (
 	"fmt"
+	"slices"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -19,8 +20,12 @@ type Kind string
 const (
 	// KindFailure: the finding stopped (internal/failure).
 	KindFailure Kind = "failure"
-	// KindForge: a forge request keeps failing (status.forgeErrors).
+	// KindForge: a forge request keeps failing (status.forgeErrors), or
+	// failed for a set of objects (a ForgeErrorSummary).
 	KindForge Kind = "forge"
+	// KindError: a step failed, and all patchy kept is its message (a
+	// redelivery sweep, a backfill walk).
+	KindError Kind = "error"
 )
 
 // State says what happens next.
@@ -33,21 +38,35 @@ const (
 	// StateBlocked: patchy stopped retrying a step; the finding keeps its
 	// phase until someone fixes the cause and uses Retry.
 	StateBlocked State = "blocked"
-	// StateStopped: the finding itself stopped (Failed or HandedOff), and
-	// needs a person: a retry, a recheck, or a decision.
+	// StateStopped: the work itself stopped (a Failed or HandedOff finding,
+	// a Failed backfill), and needs a person: a retry, a recheck, a new
+	// request, or a decision.
 	StateStopped State = "stopped"
+	// StateSkipped: patchy gave up on some objects and finished the rest:
+	// the repositories a backfill could not list, the issues a demo reset
+	// could not remove. Count and Objects say which.
+	StateSkipped State = "skipped"
 )
 
-// StageTracking is the stage of the tracking issue and alert write-back,
-// beside the pipeline stages internal/failure names.
-const StageTracking failure.Stage = "tracking"
+// The stages beside the pipeline stages internal/failure names.
+const (
+	// StageTracking is the tracking issue and alert write-back.
+	StageTracking failure.Stage = "tracking"
+	// StageDelivery is receiving webhook deliveries: the redelivery sweep.
+	StageDelivery failure.Stage = "delivery"
+	// StageBackfill is a backfill walk.
+	StageBackfill failure.Stage = "backfill"
+	// StageReset is the demo reset.
+	StageReset failure.Stage = "reset"
+)
 
-// Problem is one thing wrong with a finding.
+// Problem is one thing wrong with a finding, an Integration or a backfill.
 type Problem struct {
 	Kind  Kind
 	State State
 	// Stage is the part of the pipeline it belongs to: repository,
-	// tracking, investigation, remediation or review.
+	// tracking, investigation, remediation or review on a finding; delivery,
+	// backfill or reset on an Integration or a BackfillRequest.
 	Stage failure.Stage
 	// Operation is the forge operation that fails (v1alpha1.ForgeOp*);
 	// empty for a failure.
@@ -74,6 +93,12 @@ type Problem struct {
 	// StalledAt is when patchy stopped retrying a blocked forge request; a
 	// retry requested after it resumes the request.
 	StalledAt *metav1.Time
+	// Count is how many objects' requests failed, for a problem that covers
+	// many (a ForgeErrorSummary); zero otherwise.
+	Count int32
+	// Objects names some of them ("acme/api", "acme/api#12"), at most
+	// v1alpha1.MaxForgeErrorSamples.
+	Objects []string
 }
 
 // Of lists what is wrong with f: why it stopped, then each forge request
@@ -171,6 +196,103 @@ func fromForgeError(e *v1alpha1.ForgeError) Problem {
 	return p
 }
 
+// Summaries turns tallies of failed objects (v1alpha1.ForgeErrorSummary)
+// into problems in stage, one per entry. Patchy does not retry those
+// objects by itself, so each is skipped work: the rest of the walk or the
+// reset went ahead.
+func Summaries(list []v1alpha1.ForgeErrorSummary, stage failure.Stage) []Problem {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]Problem, 0, len(list))
+	for i := range list {
+		out = append(out, fromSummary(&list[i], stage))
+	}
+	return out
+}
+
+func fromSummary(s *v1alpha1.ForgeErrorSummary, stage failure.Stage) Problem {
+	return Problem{
+		Kind: KindForge, State: StateSkipped, Stage: stage, Operation: s.Operation,
+		Title: summaryTitle(s.Operation, s.Count) + ": " + reasonPhrase(s.Reason),
+		Code:  s.Reason, Message: s.Message, Hint: s.Hint,
+		Since: s.FirstFailedAt.DeepCopy(), Count: s.Count, Objects: slices.Clone(s.Samples),
+	}
+}
+
+// summaryTitle says what failed for how many objects: "Couldn't list the
+// alerts of 12 repositories", "Couldn't delete 1 tracking issue".
+func summaryTitle(op string, n int32) string {
+	count := func(one, many string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return fmt.Sprintf("%d %s", n, many)
+	}
+	switch op {
+	case v1alpha1.ForgeOpListAlerts:
+		return "Couldn't list the alerts of " + count("repository", "repositories")
+	case v1alpha1.ForgeOpFetchAlert:
+		return "Couldn't fetch " + count("alert", "alerts")
+	case v1alpha1.ForgeOpDeleteIssue:
+		return "Couldn't delete " + count("tracking issue", "tracking issues")
+	case v1alpha1.ForgeOpCloseIssue:
+		return "Couldn't close " + count("tracking issue", "tracking issues")
+	case v1alpha1.ForgeOpReopenAlert:
+		return "Couldn't reopen " + count("alert", "alerts")
+	}
+	return "Couldn't " + op + " for " + count("object", "objects")
+}
+
+// OfIntegration lists what is wrong with an Integration's own work: the
+// redelivery sweep failing. Nil when nothing is. Its backfills are
+// reported per BackfillRequest (OfBackfill).
+func OfIntegration(integ *v1alpha1.Integration) []Problem {
+	var out []Problem
+	if red := integ.Status.Redelivery; red != nil && red.Error != "" {
+		out = append(out, Problem{
+			Kind: KindError, State: StateRetrying, Stage: StageDelivery,
+			Title:   "Couldn't sweep for failed webhook deliveries",
+			Message: red.Error,
+			Hint: "Failed deliveries are not redelivered while the sweep fails. Check the Integration's " +
+				"credential and the App's webhook settings; the sweep runs again on the next check.",
+			Since: red.LastSweepAt.DeepCopy(),
+		})
+	}
+	return out
+}
+
+// OfBackfill lists what is wrong with a backfill request: why its walk
+// failed or is being retried, or the last alert that would not ingest. Nil
+// when nothing is.
+func OfBackfill(b *v1alpha1.BackfillRequest) []Problem {
+	st := &b.Status
+	if st.Error == "" {
+		return nil
+	}
+	p := Problem{Kind: KindError, Stage: StageBackfill, Message: st.Error, Attempts: st.Attempts}
+	switch st.Phase {
+	case v1alpha1.BackfillFailed:
+		p.State, p.Title = StateStopped, "Backfill failed"
+		p.Hint = "Fix the cause, then request the backfill again."
+		p.Since = st.CompletedAt.DeepCopy()
+	case v1alpha1.BackfillComplete:
+		p.State, p.Title = StateSkipped, "Some listed alerts would not ingest"
+		p.Hint = "The walk finished; this is the last ingest failure. The controller log names each one."
+		p.Since = st.CompletedAt.DeepCopy()
+	case v1alpha1.BackfillDenied:
+		// The operator's reason, not a failure.
+		return nil
+	default:
+		p.State, p.Title = StateRetrying, "Backfill waiting to run"
+		if st.Attempts > 0 {
+			p.Title = "Backfill walk failed"
+		}
+		p.Since = st.LastAttemptAt.DeepCopy()
+	}
+	return []Problem{p}
+}
+
 // operationStage places a forge operation in the pipeline.
 func operationStage(op string) failure.Stage {
 	switch op {
@@ -180,6 +302,12 @@ func operationStage(op string) failure.Stage {
 		return StageTracking
 	case v1alpha1.ForgeOpPush, v1alpha1.ForgeOpPullRequest:
 		return failure.StageRemediation
+	case v1alpha1.ForgeOpFetchAlert:
+		return StageDelivery
+	case v1alpha1.ForgeOpListAlerts:
+		return StageBackfill
+	case v1alpha1.ForgeOpDeleteIssue, v1alpha1.ForgeOpCloseIssue, v1alpha1.ForgeOpReopenAlert:
+		return StageReset
 	}
 	return ""
 }

@@ -12,11 +12,12 @@
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import type { ConfigDataset, EnhancerConfig, ForgeConfig, IntegrationConfig } from "../types";
+import type { ConfigDataset, EnhancerConfig, ForgeConfig, IntegrationConfig, Problem } from "../types";
 import { formatAgo, formatCount, formatDate } from "../format";
 import { hrefForConfig, type ConfigSection } from "../router";
 import { Icon } from "./icons";
 import { BackfillButton } from "./BackfillButton";
+import { Problems } from "./Problems";
 
 // ---- vocabulary -------------------------------------------------------------
 
@@ -137,6 +138,19 @@ interface Attention {
   message: string;
 }
 
+// STAGE_KIND names the part of an Integration's work a problem belongs to,
+// as the attention list labels it.
+const STAGE_KIND: Record<string, string> = {
+  delivery: "Redelivery sweep",
+  backfill: "Backfill",
+  reset: "Demo reset",
+};
+
+// problemRed reports a problem that stopped the work: a failed backfill. A
+// sweep patchy retries, and objects it skipped while finishing the rest,
+// read amber.
+const problemRed = (p: Problem) => p.state === "stopped" || p.state === "blocked";
+
 function attentionItems(config: ConfigDataset): Attention[] {
   const out: Attention[] = [];
   for (const i of config.integrations) {
@@ -144,11 +158,15 @@ function attentionItems(config: ConfigDataset): Attention[] {
     if (h.tone === "red" || h.tone === "amber") {
       out.push({ section: "integrations", anchor: anchorFor("integration", i.name), name: i.name, kind: "Integration", tone: h.tone, message: h.detail ?? h.label });
     }
-    if (i.redelivery?.error) {
-      out.push({ section: "integrations", anchor: anchorFor("integration", i.name), name: i.name, kind: "Redelivery sweep", tone: "red", message: i.redelivery.error });
-    }
-    if (i.backfill?.error) {
-      out.push({ section: "integrations", anchor: anchorFor("integration", i.name), name: i.name, kind: "Backfill", tone: "red", message: i.backfill.error });
+    for (const p of i.problems ?? []) {
+      out.push({
+        section: "integrations",
+        anchor: anchorFor("integration", i.name),
+        name: i.name,
+        kind: STAGE_KIND[p.stage ?? ""] ?? "Integration",
+        tone: problemRed(p) ? "red" : "amber",
+        message: p.title,
+      });
     }
   }
   for (const f of config.forges) {
@@ -347,7 +365,6 @@ function Activity({ integration }: { integration: IntegrationConfig }) {
           {formatAgo(red.lastSweepAt)}: checked {formatCount(red.scanned)} deliveries, redelivered{" "}
           {formatCount(red.redelivered)}.{red.truncated ? " Stopped at its page budget." : ""}
         </span>
-        {red.error ? <span class="block text-red">{red.error}</span> : null}
       </li>,
     );
   }
@@ -389,7 +406,6 @@ function Activity({ integration }: { integration: IntegrationConfig }) {
             rest.
           </span>
         ) : null}
-        {bf.error ? <span class="block text-red">{bf.error}</span> : null}
       </li>,
     );
   }
@@ -421,6 +437,11 @@ function IntegrationCard({
       <div class="flex flex-col gap-4 px-5 py-4.5">
         <CardHead provider={i.provider} name={i.name} subtitle={PROVIDERS[i.provider] ?? i.provider} h={h} />
         {h.tone === "red" || h.tone === "amber" ? <Callout tone={h.tone}>{h.detail}</Callout> : null}
+        {i.problems?.length ? (
+          <div>
+            <Problems problems={i.problems} red={problemRed} compact />
+          </div>
+        ) : null}
         {caps.length > 0 ? <Chips items={caps} /> : <p class="m-0 text-[13.5px] text-muted">No capabilities enabled.</p>}
         <dl class="m-0 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-x-6 gap-y-3">
           {i.webhookPath ? (

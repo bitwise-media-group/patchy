@@ -4,6 +4,7 @@
 package problem
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -137,7 +138,7 @@ func checkProblem(t *testing.T, i int, got, want Problem) {
 	}
 	got.Since, got.RetryAt, got.StalledAt = nil, nil, nil
 	want.Since, want.RetryAt, want.StalledAt = nil, nil, nil
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("[%d] = %+v\nwant %+v", i, got, want)
 	}
 }

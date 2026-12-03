@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
+	"github.com/bitwise-media-group/patchy/internal/problem"
 	"github.com/bitwise-media-group/patchy/internal/web/auth"
 	"github.com/bitwise-media-group/patchy/internal/web/authz"
 )
@@ -92,6 +93,9 @@ type BackfillRequestWire struct {
 	Truncated   bool                  `json:"truncated,omitempty"`
 	Error       string                `json:"error,omitempty"`
 	Decision    *BackfillDecisionWire `json:"decision,omitempty"`
+	// Problems is what went wrong with the walk: why it failed or is being
+	// retried, and the repositories it had to skip.
+	Problems []Problem `json:"problems,omitempty"`
 }
 
 // BackfillDecisionWire is an operator's verdict.
@@ -154,6 +158,7 @@ func wireBackfillRequest(b *v1alpha1.BackfillRequest) BackfillRequestWire {
 		Ingested:     st.Ingested,
 		Truncated:    st.Truncated,
 		Error:        st.Error,
+		Problems:     wireProblemList(problem.OfBackfill(b)),
 	}
 	if gh := b.Spec.GitHub; gh != nil {
 		out.GitHubLogin = gh.Login

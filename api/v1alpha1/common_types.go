@@ -76,7 +76,40 @@ const (
 	// ForgeOpPullRequest: opening the remediation's pull request
 	// (remediation-controller).
 	ForgeOpPullRequest = "open the pull request"
+	// ForgeOpFetchAlert: fetching the full alert a webhook delivery names
+	// (integration-controller). It runs after the delivery was accepted, so
+	// there is no Finding yet: a fetch that keeps failing files a recovery
+	// BackfillRequest for the repository.
+	ForgeOpFetchAlert = "fetch the alert"
+	// ForgeOpListAlerts: listing a repository's open alerts during a
+	// backfill walk (integration-controller, on the BackfillRequest).
+	ForgeOpListAlerts = "list the alerts"
+	// ForgeOpDeleteIssue: deleting a tracking issue during a demo reset
+	// (integration-controller, on the Integration).
+	ForgeOpDeleteIssue = "delete the tracking issue"
+	// ForgeOpCloseIssue: closing a tracking issue the reset's credential may
+	// not delete (integration-controller, on the Integration).
+	ForgeOpCloseIssue = "close the tracking issue"
+	// ForgeOpReopenAlert: reopening an alert a dismissed finding closed,
+	// during a demo reset (integration-controller, on the Integration).
+	ForgeOpReopenAlert = "reopen the alert"
 )
+
+// RateLimitHold records that an object's next GitHub request is waiting for
+// a rate limit to lift. The controller retries at Until.
+type RateLimitHold struct {
+	// Until is when the limit lifts and the controller retries.
+	Until metav1.Time `json:"until"`
+	// Reason is the kind of limit: secondary (GitHub's content-creation
+	// limit), primary (the hourly request budget) or paced (the
+	// controller's own pacing of the requests that create content).
+	// +kubebuilder:validation:Enum=secondary;primary;paced
+	Reason string `json:"reason"`
+	// Operation is what is waiting, as a verb phrase ("open the tracking
+	// issue", "open the pull request").
+	// +optional
+	Operation string `json:"operation,omitempty"`
+}
 
 // Finalizers. The rollup finalizers guarantee no object is deleted before its
 // spend is aggregated into every scope (see FindingRollup); the jobs finalizer

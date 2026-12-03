@@ -129,6 +129,13 @@ func FindingTracking(d *printer.Doc, f *v1alpha1.Finding, now time.Time) {
 // request that waits for `patchy retry finding`, then each patchy still
 // retries by itself.
 func FindingProblems(d *printer.Doc, name string, problems []problem.Problem, now time.Time) {
+	Problems(d, problems, now, "`patchy retry finding "+name+"`")
+}
+
+// Problems renders a list of problems (internal/problem) on any object, one
+// section each. retry names the command that resumes a blocked request; a
+// skipped problem lists how many objects it covers and some of their names.
+func Problems(d *printer.Doc, problems []problem.Problem, now time.Time, retry string) {
 	for _, p := range problems {
 		d.Section("Problem: "+p.Title).
 			Field("Code", p.Code).
@@ -138,10 +145,25 @@ func FindingProblems(d *printer.Doc, name string, problems []problem.Problem, no
 		switch p.State {
 		case problem.StateBlocked:
 			d.Fieldf("Attempts", "%d since %s", p.Attempts, Timestamp(p.Since, now)).
-				Field("State", "stopped retrying: fix the cause, then `patchy retry finding "+name+"`")
+				Field("State", "stopped retrying: fix the cause, then "+retry)
 		case problem.StateRetrying:
-			d.Fieldf("Attempts", "%d since %s", p.Attempts, Timestamp(p.Since, now)).
-				Field("State", "retrying "+Timestamp(p.RetryAt, now))
+			if p.Attempts > 0 {
+				d.Fieldf("Attempts", "%d since %s", p.Attempts, Timestamp(p.Since, now))
+			}
+			if p.RetryAt != nil {
+				d.Field("State", "retrying "+Timestamp(p.RetryAt, now))
+			} else {
+				d.Field("State", "retrying")
+			}
+		case problem.StateSkipped:
+			d.Field("Since", Timestamp(p.Since, now))
+			if len(p.Objects) > 0 {
+				objects := strings.Join(p.Objects, ", ")
+				if more := int(p.Count) - len(p.Objects); more > 0 {
+					objects += fmt.Sprintf(" and %d more", more)
+				}
+				d.Field("Objects", objects)
+			}
 		case problem.StateStopped:
 		}
 	}

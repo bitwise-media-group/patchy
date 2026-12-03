@@ -251,16 +251,19 @@ func wireRateLimit(h *v1alpha1.RateLimitHold) *RateLimit {
 	return &RateLimit{Until: stamp(h.Until), Reason: h.Reason, Operation: h.Operation}
 }
 
-// Problem is one thing wrong with a finding (problem.Problem): why it
-// stopped, or a forge request that keeps failing. The server writes the
-// title and the hint, so the status page and the CLI say the same thing.
+// Problem is one thing wrong with a finding, an Integration or a backfill
+// request (problem.Problem): why it stopped, a forge request that keeps
+// failing, or the objects a walk or a reset had to skip. The server writes
+// the title and the hint, so the status page and the CLI say the same thing.
 type Problem struct {
-	// Kind is failure or forge.
+	// Kind is failure, forge or error.
 	Kind string `json:"kind"`
 	// State is retrying (patchy retries by itself), blocked (it waits for a
-	// human retry) or stopped (the finding stopped).
+	// human retry), stopped (the work stopped) or skipped (patchy gave up on
+	// some objects and finished the rest).
 	State string `json:"state"`
-	// Stage is repository, tracking, investigation, remediation or review.
+	// Stage is repository, tracking, investigation, remediation or review
+	// on a finding; delivery, backfill or reset elsewhere.
 	Stage     string `json:"stage,omitempty"`
 	Operation string `json:"operation,omitempty"`
 	Title     string `json:"title"`
@@ -272,11 +275,19 @@ type Problem struct {
 	Since     string `json:"since,omitempty"`
 	RetryAt   string `json:"retryAt,omitempty"`
 	StalledAt string `json:"stalledAt,omitempty"`
+	// Count is how many objects a skipped problem covers; Objects names some
+	// of them.
+	Count   int32    `json:"count,omitempty"`
+	Objects []string `json:"objects,omitempty"`
 }
 
 // wireProblems lists what is wrong with f; nothing stays absent.
 func wireProblems(f *v1alpha1.Finding) []Problem {
-	ps := problem.Of(f)
+	return wireProblemList(problem.Of(f))
+}
+
+// wireProblemList converts problems; none stays absent.
+func wireProblemList(ps []problem.Problem) []Problem {
 	if len(ps) == 0 {
 		return nil
 	}
@@ -286,6 +297,7 @@ func wireProblems(f *v1alpha1.Finding) []Problem {
 			Kind: string(p.Kind), State: string(p.State), Stage: string(p.Stage), Operation: p.Operation,
 			Title: p.Title, Code: p.Code, Message: p.Message, Hint: p.Hint, Run: p.Run, Attempts: p.Attempts,
 			Since: stampPtr(p.Since), RetryAt: stampPtr(p.RetryAt), StalledAt: stampPtr(p.StalledAt),
+			Count: p.Count, Objects: p.Objects,
 		})
 	}
 	return out

@@ -22,6 +22,7 @@ import (
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/internal/integrationcap"
+	"github.com/bitwise-media-group/patchy/internal/problem"
 	"github.com/bitwise-media-group/patchy/internal/web/auth"
 	"github.com/bitwise-media-group/patchy/internal/web/authz"
 )
@@ -74,6 +75,9 @@ type IntegrationConfig struct {
 	// BackfillSupported reports whether the backfill trigger can do
 	// anything here (github provider with code scanning enabled).
 	BackfillSupported bool `json:"backfillSupported,omitempty"`
+	// Problems is what is wrong with the Integration's own work (the
+	// redelivery sweep, the demo reset) and its latest backfill.
+	Problems []Problem `json:"problems,omitempty"`
 }
 
 // RedeliveryStatus mirrors status.redelivery.
@@ -187,7 +191,13 @@ func (s *Server) buildConfigDataset(ctx context.Context) (*ConfigDataset, error)
 	for i := range integs.Items {
 		integ := &integs.Items[i]
 		ic := projectIntegrationConfig(integ)
-		ic.Backfill = wireBackfill(latestBackfill(reqs, integ.Name))
+		latest := latestBackfill(reqs, integ.Name)
+		ic.Backfill = wireBackfill(latest)
+		ps := problem.OfIntegration(integ)
+		if latest != nil {
+			ps = append(ps, problem.OfBackfill(latest)...)
+		}
+		ic.Problems = wireProblemList(ps)
 		ds.Integrations = append(ds.Integrations, ic)
 	}
 	ds.Enhancers = deriveEnhancers(integs.Items)

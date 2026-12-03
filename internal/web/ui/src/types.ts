@@ -311,16 +311,20 @@ export interface ActiveRun {
   name: string;
 }
 
-// Problem is one thing wrong with a finding (internal/problem): why it
-// stopped, or a forge request that keeps failing. The server writes the
-// title and the hint, so the status page and the CLI say the same thing.
+// Problem is one thing wrong with a finding, an Integration or a backfill
+// request (internal/problem): why it stopped, a forge request that keeps
+// failing, or the objects a walk or a reset had to skip. The server writes
+// the title and the hint, so the status page and the CLI say the same thing.
 // Rate-limit holds are not problems: they lift by themselves (rateLimit).
 export interface Problem {
-  kind: "failure" | "forge";
+  // error: a step failed with only a message (a backfill walk, the
+  // redelivery sweep).
+  kind: "failure" | "forge" | "error";
   // retrying: patchy retries by itself; blocked: it waits for a human retry;
-  // stopped: the finding stopped (Failed or HandedOff).
-  state: "retrying" | "blocked" | "stopped";
-  stage?: "repository" | "tracking" | "investigation" | "remediation" | "review";
+  // stopped: the work stopped (a Failed or HandedOff finding, a Failed
+  // backfill); skipped: patchy gave up on some objects and finished the rest.
+  state: "retrying" | "blocked" | "stopped" | "skipped";
+  stage?: "repository" | "tracking" | "investigation" | "remediation" | "review" | "delivery" | "backfill" | "reset";
   operation?: string; // the forge operation, a verb phrase: "push the fix"
   title: string; // "Couldn't push the fix: a ruleset or branch protection rejected it"
   code?: string; // a forge reason (RuleViolation) or an outcome code (commit_failed)
@@ -331,6 +335,10 @@ export interface Problem {
   since?: string;
   retryAt?: string;
   stalledAt?: string;
+  // A skipped problem: how many objects it covers, and some of their names
+  // ("acme/api", "acme/api#12").
+  count?: number;
+  objects?: string[];
 }
 
 // FindingSummary is the trimmed list row GET /api/findings ships: what the
@@ -681,6 +689,9 @@ export interface IntegrationConfig {
   // Whether the backfill trigger can do anything here (github provider
   // with code scanning enabled).
   backfillSupported?: boolean;
+  // What is wrong with the Integration's own work (the redelivery sweep,
+  // the demo reset) and its latest backfill.
+  problems?: Problem[];
 }
 
 // EnhancerConfig is one context-enhancer instance derived from the
@@ -849,6 +860,9 @@ export interface BackfillRequest {
   truncated?: boolean;
   error?: string;
   decision?: BackfillDecision;
+  // What went wrong with the walk: why it failed or is retried, and the
+  // repositories it had to skip.
+  problems?: Problem[];
 }
 
 // BackfillRequestsPayload is GET /api/backfill-requests: every request,

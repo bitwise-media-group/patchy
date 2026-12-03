@@ -1,8 +1,8 @@
 import type { ActionOptions } from "../api";
 import type { ActionVerb, Finding } from "../types";
 import type { TabId } from "../router";
-import { hrefForList } from "../router";
-import { formatDate } from "../format";
+import { hrefForFinding, hrefForList } from "../router";
+import { formatDate, problemTab } from "../format";
 import { Icon } from "./icons";
 import { ActionBar } from "./ActionBar";
 import { DetailHeader } from "./DetailHeader";
@@ -60,7 +60,14 @@ export function FindingDetail({
           ) : null}
         </div>
       ) : null}
-      <Problems finding={finding} tab={tab} />
+      <Problems
+        problems={finding.problems}
+        red={(p) => p.state === "blocked" || (p.state === "stopped" && finding.phase === "Failed")}
+        link={(p) => {
+          const target = problemTab(p);
+          return target && target !== tab ? { href: hrefForFinding(finding.name, target), label: `View ${target}` } : null;
+        }}
+      />
       <div class="mt-1 grid grid-cols-[minmax(0,1fr)_300px] gap-7 max-lg:grid-cols-1">
         <div class="min-w-0">
           <Tabs finding={finding} active={tab} />

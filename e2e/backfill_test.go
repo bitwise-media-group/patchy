@@ -93,6 +93,33 @@ func TestBackfill(t *testing.T) {
 			return kerrors.IsNotFound(err)
 		})
 	}
+
+	backfillCheckFetchRetry(t, cl, gh, "http://"+listen+"/github/webhooks")
+}
+
+// backfillCheckFetchRetry delivers an alert whose first fetch fails: the
+// receiver retries it after the forge backoff (30s) and ingests it, so the
+// alert is not lost although GitHub counted the delivery a success (#761).
+func backfillCheckFetchRetry(t *testing.T, cl *cluster, gh *fakegithub.Server, webhookURL string) {
+	t.Helper()
+	gh.FailAlertFetches(1)
+	deliver(t, webhookURL, "code_scanning_alert", fixture(t, "code_scanning_alert.created.json"))
+	deadline := time.Now().Add(90 * time.Second)
+	for time.Now().Before(deadline) {
+		var list v1alpha1.FindingList
+		if err := cl.client.List(context.Background(), &list, client.InNamespace(namespace)); err == nil {
+			for _, f := range list.Items {
+				for _, a := range f.Spec.Alerts {
+					if f.Spec.Source == "ghas" && a.ID == "7" && f.Spec.Repository != nil &&
+						f.Spec.Repository.Name == "acme/shop" {
+						return
+					}
+				}
+			}
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	t.Fatal("the delivered alert whose first fetch failed was never ingested")
 }
 
 // backfillCheckFirst checks the first walk: the filtered code alerts in one

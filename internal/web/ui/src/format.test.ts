@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isBlocked, problemStatus, problemTab, problemText, rateLimitText } from "./format";
+import { isBlocked, problemStatus, problemTab, problemText, rateLimitText, requesterName } from "./format";
 import type { Problem } from "./types";
 
 describe("rateLimitText", () => {
@@ -78,5 +78,13 @@ describe("problems", () => {
     const sweep: Problem = { kind: "error", state: "retrying", stage: "delivery", title: "Couldn't sweep" };
     expect(problemStatus(sweep, now)).toBe("patchy tries again by itself.");
     expect(problemStatus({ ...sweep, state: "skipped" }, now)).toBe("");
+  });
+});
+
+describe("requesterName", () => {
+  test("patchy's own recovery requests read as automatic recovery", () => {
+    expect(requesterName("system:patchy")).toBe("automatic recovery");
+    expect(requesterName("op@acme.test")).toBe("op@acme.test");
+    expect(requesterName(undefined)).toBe("someone");
   });
 });

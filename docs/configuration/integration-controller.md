@@ -134,8 +134,11 @@ or stores them.
   a time, so walks never overlap. It is the single writer of the request's status. A request filed with
   `spec.via: requested` waits in `AwaitingApproval` for an operator's `spec.decision`. A request whose Integration is
   suspended or not `Ready` is held without spending an attempt; a failing walk retries up to five times, backing off
-  from one minute to 30. Finished and undecided requests are deleted after `--backfill-request-ttl`. It needs `get`,
-  `list`, `watch` and `delete` on `backfillrequests` and `update` on `backfillrequests/status`.
+  from one minute to 30, and a rate limit is waited out without spending one. A repository the forge refuses to list is
+  skipped and reported in `status.skipped`. Finished and undecided requests are deleted after `--backfill-request-ttl`
+  (recovery requests after at most a day). It needs `get`, `list`, `watch`, `create` (for the
+  [recovery requests](../integrations/sources/github.md#when-an-alert-cannot-be-fetched)) and `delete` on
+  `backfillrequests` and `update` on `backfillrequests/status`.
 
 ## Forge errors
 
@@ -149,6 +152,12 @@ GitHub will not assign is logged and skipped.
 
 This controller also announces, once per stall, a stalled fetch, push or pull request on the finding's tracking issue,
 with what to fix and how to retry. See [Forge errors](../operate/forge-errors.md).
+
+Its other forge work has no finding to record onto, and reports on the object that did it instead, as one summary per
+operation and reason: a delivered alert it could not fetch files a recovery `BackfillRequest` and a `ForgeError` event
+on the Integration; a backfill records the repositories it skipped in `status.skipped`; the demo reset records what it
+could not clean up in the Integration's `status.reset`. The demo reset retries a temporary failure for
+`--forge-retry-window` too. See [Forge errors](../operate/forge-errors.md#outside-a-finding).
 
 ## GitHub rate limits
 

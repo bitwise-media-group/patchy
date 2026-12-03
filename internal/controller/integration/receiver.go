@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
@@ -47,6 +48,15 @@ type Receiver struct {
 	NewVerifier func(audience string) webhook.TokenVerifier
 	// Log receives receiver diagnostics; nil discards.
 	Log *slog.Logger
+	// FetchRetry bounds the in-process retries of a delivered alert's
+	// fetch; the zero value is the defaults.
+	FetchRetry FetchRetry
+	// Recovery collects the repositories whose alerts could not be fetched
+	// for a recovery backfill; nil drops them (they are still logged).
+	Recovery *Recovery
+	// Events records a Warning on the Integration when a fetch is given up;
+	// nil records none.
+	Events events.EventRecorder
 }
 
 // Endpoints are the provider routes this receiver serves. Each names how its
@@ -165,7 +175,7 @@ func (r *Receiver) handleScanner(ctx context.Context, e webhook.Event) error {
 		}
 		return err
 	}
-	return r.ingestAll(ctx, integ, ghas.New(&alertGetter{creds: r.Creds, integ: integ}), e)
+	return r.ingestAll(ctx, integ, ghas.New(&alertGetter{creds: r.Creds, fetch: r.fetcher(integ)}), e)
 }
 
 // handleSecretScanner routes a secret-scanning delivery through the
@@ -180,7 +190,7 @@ func (r *Receiver) handleSecretScanner(ctx context.Context, e webhook.Event) err
 		}
 		return err
 	}
-	return r.ingestAll(ctx, integ, ghas.NewSecrets(&secretAlertGetter{creds: r.Creds, integ: integ}), e)
+	return r.ingestAll(ctx, integ, ghas.NewSecrets(&secretAlertGetter{creds: r.Creds, fetch: r.fetcher(integ)}), e)
 }
 
 // handleSCC routes a Security Command Center notification through the SCC
@@ -261,28 +271,37 @@ func alertLabel(f source.Finding) string {
 	return fmt.Sprintf("%s alert %d", f.Repo, f.AlertNumber)
 }
 
+// fetcher builds the fetch retry and recovery for one Integration's
+// delivery.
+func (r *Receiver) fetcher(integ *v1alpha1.Integration) *fetcher {
+	return &fetcher{integ: integ, retry: r.FetchRetry, giveUp: r.giveUpFetch}
+}
+
 // alertGetter adapts Integration credentials to the ghas.AlertGetter
-// interface.
+// interface, retrying a failing fetch and handing the repository to
+// recovery when it keeps failing.
 type alertGetter struct {
 	creds *Creds
-	integ *v1alpha1.Integration
+	fetch *fetcher
 }
 
 // GetAlert fetches the full alert with the Integration's client for the
 // repository.
 func (g *alertGetter) GetAlert(ctx context.Context, repo ghclient.Repo, number int) (*ghclient.Alert, error) {
-	c, err := g.creds.Client(ctx, g.integ, repo)
-	if err != nil {
-		return nil, err
-	}
-	return c.GetAlert(ctx, repo, number)
+	return fetchAlert(ctx, g.fetch, repo, func(ctx context.Context) (*ghclient.Alert, error) {
+		c, err := g.creds.Client(ctx, g.fetch.integ, repo)
+		if err != nil {
+			return nil, err
+		}
+		return c.GetAlert(ctx, repo, number)
+	})
 }
 
 // secretAlertGetter adapts Integration credentials to the
-// ghas.SecretAlertGetter interface.
+// ghas.SecretAlertGetter interface, with alertGetter's retry and recovery.
 type secretAlertGetter struct {
 	creds *Creds
-	integ *v1alpha1.Integration
+	fetch *fetcher
 }
 
 // GetSecretAlert fetches the alert, secret hidden, with the Integration's
@@ -290,11 +309,13 @@ type secretAlertGetter struct {
 func (g *secretAlertGetter) GetSecretAlert(
 	ctx context.Context, repo ghclient.Repo, number int,
 ) (*ghclient.SecretAlert, error) {
-	c, err := g.creds.Client(ctx, g.integ, repo)
-	if err != nil {
-		return nil, err
-	}
-	return c.GetSecretAlert(ctx, repo, number)
+	return fetchAlert(ctx, g.fetch, repo, func(ctx context.Context) (*ghclient.SecretAlert, error) {
+		c, err := g.creds.Client(ctx, g.fetch.integ, repo)
+		if err != nil {
+			return nil, err
+		}
+		return c.GetSecretAlert(ctx, repo, number)
+	})
 }
 
 func (r *Receiver) log() *slog.Logger {

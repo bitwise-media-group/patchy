@@ -61,7 +61,10 @@ Autoexport's own protocol and endpoint variables work as usual. Other details:
   `missing-event`, `queue-full` and `handler-error`. A rising `unauthenticated` rate means a sender's secret does not
   match the Integration's. `queue-full` means the controller's internal delivery queue was full. The sender got a `503`,
   and the delivery is lost unless it is redelivered (for GitHub, by the
-  [redelivery sweep](../integrations/sources/github.md#the-failed-delivery-sweep)).
+  [redelivery sweep](../integrations/sources/github.md#the-failed-delivery-sweep)). A `handler-error` count also carries
+  `reason`: the forge's reason when fetching the alert failed (`Unavailable`, `Forbidden`, `NotFound`, `RateLimited`,
+  …), or `error` for anything else. A GitHub alert whose fetch failed is
+  [recovered by a backfill](../integrations/sources/github.md#when-an-alert-cannot-be-fetched).
 - `patchy.webhook.delivery`: the span around each delivery's handling (`webhook.path`, `webhook.event`,
   `webhook.delivery`).
 

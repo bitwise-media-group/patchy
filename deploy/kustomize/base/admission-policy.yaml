@@ -353,6 +353,15 @@ spec:
               only the status server can create a maintained backfill request
           reason: Forbidden
 
+        # A recovery request is patchy's own: the integration-controller
+        # (exempt above) files one for alerts it accepted but could not
+        # fetch. Nobody else may pass one off as patchy's.
+        - expression: >-
+              request.operation != 'CREATE' || variables.via != 'recovery'
+          message: >-
+              only the integration-controller can create a recovery backfill request
+          reason: Forbidden
+
         # Filing a request that runs at once needs the backfill verb; a
         # requested one waits for an operator, so anyone allowed to create
         # it may file it.

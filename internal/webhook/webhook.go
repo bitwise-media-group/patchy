@@ -298,7 +298,7 @@ func (s *Server) dispatch(ctx context.Context, q queued) {
 
 	if err := q.handler.Handle(ctx, q.event); err != nil {
 		span.SetStatus(codes.Error, err.Error())
-		s.count(ctx, q.event.Path, q.event.Type, "handler-error")
+		s.count(ctx, q.event.Path, q.event.Type, "handler-error", attribute.String("reason", ErrorReason(err)))
 		s.log.LogAttrs(ctx, slog.LevelError, "webhook handler failed",
 			slog.String("path", q.event.Path),
 			slog.String("event", q.event.Type),
@@ -309,9 +309,28 @@ func (s *Server) dispatch(ctx context.Context, q queued) {
 	s.count(ctx, q.event.Path, q.event.Type, "handled")
 }
 
-func (s *Server) count(ctx context.Context, path, event, result string) {
-	deliveries().Add(ctx, 1, metric.WithAttributes(
+func (s *Server) count(ctx context.Context, path, event, result string, extra ...attribute.KeyValue) {
+	attrs := append([]attribute.KeyValue{
 		attribute.String("path", path),
 		attribute.String("event", event),
-		attribute.String("result", result)))
+		attribute.String("result", result),
+	}, extra...)
+	deliveries().Add(ctx, 1, metric.WithAttributes(attrs...))
+}
+
+// ReasonError is a handler error that says why it failed, in a word from a
+// small fixed set (a forge reason such as Forbidden or Unavailable, say).
+// The handler-error count carries it as its reason attribute.
+type ReasonError interface {
+	error
+	Reason() string
+}
+
+// ErrorReason is the reason a handler error carries anywhere in its chain,
+// or "error" when it carries none.
+func ErrorReason(err error) string {
+	if r, ok := errors.AsType[ReasonError](err); ok && r.Reason() != "" {
+		return r.Reason()
+	}
+	return "error"
 }

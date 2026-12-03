@@ -13,7 +13,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { ConfigDataset, EnhancerConfig, ForgeConfig, IntegrationConfig, Problem } from "../types";
-import { formatAgo, formatCount, formatDate } from "../format";
+import { formatAgo, formatCount, formatDate, requesterName } from "../format";
 import { hrefForConfig, type ConfigSection } from "../router";
 import { Icon } from "./icons";
 import { BackfillButton } from "./BackfillButton";
@@ -373,7 +373,7 @@ function Activity({ integration }: { integration: IntegrationConfig }) {
       <li key="bf-pending">
         <span class="font-semibold">Backfill requested</span>{" "}
         <span class="text-muted">
-          {bf.requestedAt ? `${formatAgo(bf.requestedAt)} ` : ""}by {bf.requestedBy || "someone"}. Waiting for the
+          {bf.requestedAt ? `${formatAgo(bf.requestedAt)} ` : ""}by {requesterName(bf.requestedBy)}. Waiting for the
           controller to pick it up.
         </span>
       </li>,
@@ -389,7 +389,7 @@ function Activity({ integration }: { integration: IntegrationConfig }) {
         <span class={`font-semibold ${failed ? "text-red" : ""}`}>{failed ? "Last backfill failed" : "Last backfill"}</span>{" "}
         <span class="text-muted">
           {bf.lastRunAt ? formatAgo(bf.lastRunAt) : bf.requestedAt ? `requested ${formatAgo(bf.requestedAt)}` : ""}
-          {bf.requestedBy && !bf.pending ? ` by ${bf.requestedBy}` : ""}
+          {bf.requestedBy && !bf.pending ? ` by ${requesterName(bf.requestedBy)}` : ""}
           {bf.lastRunAt ? (
             <>
               : listed {formatCount(bf.listed)} open alert{bf.listed === 1 ? "" : "s"}, ingested{" "}

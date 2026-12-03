@@ -181,8 +181,9 @@ func TestAdmissionPolicyExemptsEveryController(t *testing.T) {
 
 // TestBackfillRequestPolicyRules pins the BackfillRequest policy's rules in
 // both renderings: the requester is the creator, only the status server
-// files maintained requests, a request that runs at once needs the backfill
-// verb, and so does a decision.
+// files maintained requests, only the integration-controller files recovery
+// ones, a request that runs at once needs the backfill verb, and so does a
+// decision.
 func TestBackfillRequestPolicyRules(t *testing.T) {
 	for rendering, path := range policyFiles {
 		raw, err := os.ReadFile(path)
@@ -194,6 +195,7 @@ func TestBackfillRequestPolicyRules(t *testing.T) {
 			"resources: [backfillrequests]",
 			"object.spec.requestedBy == request.userInfo.username",
 			"variables.via != 'maintained'",
+			"variables.via != 'recovery'",
 			"variables.via == 'requested'",
 			"variables.old.spec.?decision == object.spec.?decision",
 			"check('backfill')",

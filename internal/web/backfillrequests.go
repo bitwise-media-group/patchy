@@ -202,12 +202,14 @@ func latestBackfill(reqs []v1alpha1.BackfillRequest, integration string) *v1alph
 // the repositories page: the latest walk that named it (by the walk's own
 // prefix rule) and completed within the cooldown. Zero means now. A
 // whole-scope walk says nothing about whether this repository was in it,
-// so it never counts.
+// so it never counts, and neither does patchy's own recovery walk: it
+// recovered alerts a delivery lost, which is no reason to refuse a person.
 func cooldownUntil(reqs []v1alpha1.BackfillRequest, repo string, cooldown time.Duration, now time.Time) time.Time {
 	var until time.Time
 	for i := range reqs {
 		b := &reqs[i]
 		if backfillPhase(b) != v1alpha1.BackfillComplete || b.Status.CompletedAt == nil ||
+			b.Spec.Via == v1alpha1.BackfillViaRecovery ||
 			len(b.Spec.Repositories) == 0 || !backfillCovers(b.Spec.Repositories, repo) {
 			continue
 		}

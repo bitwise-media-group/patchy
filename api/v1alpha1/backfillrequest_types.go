@@ -40,7 +40,7 @@ func (p BackfillRequestPhase) Terminal() bool {
 }
 
 // BackfillVia records which grant authorized a backfill request.
-// +kubebuilder:validation:Enum=backfill;maintained;requested
+// +kubebuilder:validation:Enum=backfill;maintained;requested;recovery
 type BackfillVia string
 
 // Backfill authorization paths.
@@ -57,7 +57,15 @@ const (
 	// waits in AwaitingApproval until an operator holding the backfill verb
 	// records spec.decision.
 	BackfillViaRequested BackfillVia = "requested"
+	// BackfillViaRecovery: patchy filed it itself, to recover alerts whose
+	// webhook delivery it accepted but could not fetch (the forge kept
+	// failing). Only the integration-controller may create one; it runs at
+	// once, and its requestedBy is BackfillRecoveryRequester.
+	BackfillViaRecovery BackfillVia = "recovery"
 )
+
+// BackfillRecoveryRequester is the requestedBy of a recovery request.
+const BackfillRecoveryRequester = "system:patchy"
 
 // BackfillVerdict is an operator's decision on a requested backfill.
 // +kubebuilder:validation:Enum=Approved;Denied

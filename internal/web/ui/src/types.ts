@@ -757,7 +757,11 @@ export type BackfillPhase = "AwaitingApproval" | "Pending" | "Complete" | "Faile
 
 // BackfillVia is how a request was authorized: the backfill grant, a
 // maintainer's GitHub role, or an operator's decision on a request.
-export type BackfillVia = "backfill" | "maintained" | "requested";
+export type BackfillVia = "backfill" | "maintained" | "requested" | "recovery";
+
+// RECOVERY_REQUESTER is a recovery request's requestedBy: patchy filed it
+// itself, for alerts a delivery named but it could not fetch.
+export const RECOVERY_REQUESTER = "system:patchy";
 
 // RepositoryBackfill is the backfill request that best describes a
 // repository: an open one over a finished one, then the newest. The run

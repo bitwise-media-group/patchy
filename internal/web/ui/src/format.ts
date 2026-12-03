@@ -1,6 +1,7 @@
 // Formatting helpers. Absent figures render as a dash, never as false zeros.
 
 import type { HoldReason, Level, Phase, Problem, RateLimit, Recommendation, Usage } from "./types";
+import { RECOVERY_REQUESTER } from "./types";
 
 export const DASH = "–";
 
@@ -295,4 +296,11 @@ export function holdText(reason: HoldReason): string {
     default:
       return reason;
   }
+}
+
+// requesterName names who asked for a backfill: patchy's own recovery
+// requests read as "automatic recovery", not as a service account.
+export function requesterName(by: string | undefined): string {
+  if (!by) return "someone";
+  return by === RECOVERY_REQUESTER ? "automatic recovery" : by;
 }

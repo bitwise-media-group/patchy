@@ -104,11 +104,21 @@ one record per object. Status holds a summary instead: one entry per operation a
 the first message, and up to ten of their names. It stays the same size at fifteen thousand repositories as at fifteen.
 The controller still logs one line per object, and records one `ForgeError` warning event per kind of failure.
 
-| Work                                                | Recorded on                                 | What happens                                                                                                                |
-| --------------------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| the failed-delivery sweep                           | the Integration (`status.redelivery.error`) | the sweep runs again at the Integration's next check                                                                        |
-| a backfill listing a repository's alerts            | the BackfillRequest (`status.skipped`)      | a permanent failure skips the repository and the walk goes on; a temporary one retries the walk                             |
-| the demo reset deleting issues and reopening alerts | the Integration (`status.reset`)            | a temporary failure retries the whole reset within the retry window; what is left is reported and needs cleaning up by hand |
+| Work                                                | Recorded on                                               | What happens                                                                                                                |
+| --------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| fetching the alert a webhook delivery names         | the Integration's events, then a recovery BackfillRequest | retried three times in the controller, then the repository is backfilled                                                    |
+| the failed-delivery sweep                           | the Integration (`status.redelivery.error`)               | the sweep runs again at the Integration's next check                                                                        |
+| a backfill listing a repository's alerts            | the BackfillRequest (`status.skipped`)                    | a permanent failure skips the repository and the walk goes on; a temporary one retries the walk                             |
+| the demo reset deleting issues and reopening alerts | the Integration (`status.reset`)                          | a temporary failure retries the whole reset within the retry window; what is left is reported and needs cleaning up by hand |
+
+### Webhook alert fetches
+
+The receiver fetches each delivered alert from the API after it has accepted the delivery, so GitHub never sends one
+whose fetch failed again. A temporary failure is retried three times, 30 seconds and a minute apart. After that, or at
+once for a permanent failure, the controller records a `ForgeError` warning event on the Integration and files a
+recovery backfill for the repository, which lists the lost alert and reports what it cannot list like any backfill. See
+[When an alert cannot be fetched](../integrations/sources/github.md#when-an-alert-cannot-be-fetched). Nothing is written
+to the Integration per delivery.
 
 ### Backfills
 

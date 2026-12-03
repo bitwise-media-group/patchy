@@ -56,12 +56,14 @@ rules:
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [investigations, remediations]
       verbs: [get, list, watch, deletecollection]
-    # The backfill walker. No create (people file requests, through the
-    # status page or the CLI) and no update on the spec (spec.decision is an
-    # operator's). delete is the TTL expiry of finished and undecided ones.
+    # The backfill walker. create files the recovery requests for alerts a
+    # delivery named but the receiver could not fetch (people file the rest,
+    # through the status page or the CLI). No update on the spec
+    # (spec.decision is an operator's). delete is the TTL expiry of finished
+    # and undecided ones.
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [backfillrequests]
-      verbs: [get, list, watch, delete]
+      verbs: [get, list, watch, create, delete]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [backfillrequests/status]
       verbs: [get, update, patch]

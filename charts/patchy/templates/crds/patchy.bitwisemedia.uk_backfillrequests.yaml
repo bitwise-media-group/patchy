@@ -188,6 +188,7 @@ spec:
                 - backfill
                 - maintained
                 - requested
+                - recovery
                 type: string
                 x-kubernetes-validations:
                 - message: the request is immutable; create a new BackfillRequest

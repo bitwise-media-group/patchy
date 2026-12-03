@@ -75,7 +75,10 @@ type Server struct {
 	// GitHub does when the credential lacks security_events or Advanced
 	// Security is off.
 	forbidden map[string]bool
-	pulls     map[int]*pull
+	// failFetches is how many more single-alert fetches answer 502, as
+	// GitHub does during an outage.
+	failFetches int
+	pulls       map[int]*pull
 	git       gitData
 	next      int
 	// Now stamps created_at; tests override it to age issues instantly.
@@ -216,7 +219,27 @@ func (s *Server) routes(mux *http.ServeMux) {
 	})
 }
 
+// FailAlertFetches makes the next n single-alert fetches answer 502 Bad
+// Gateway, so a webhook-driven fetch has to be retried.
+func (s *Server) FailAlertFetches(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failFetches = n
+}
+
 func (s *Server) getAlert(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	fail := s.failFetches > 0
+	if fail {
+		s.failFetches--
+	}
+	s.mu.Unlock()
+	if fail {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(`{"message":"Server Error"}`))
+		return
+	}
 	number, _ := strconv.Atoi(r.PathValue("number"))
 	// The state has to reflect the dismissal log: reopening an alert reads
 	// its state first, and only a dismissed alert is reopened.

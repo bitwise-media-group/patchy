@@ -17,6 +17,7 @@ import type {
   RepositorySummary,
 } from "./types";
 import { queryParams } from "./filters";
+import { requesterName } from "./format";
 import { hrefForList, hrefForMetrics } from "./router";
 import { ownerName } from "./rollups";
 
@@ -282,7 +283,7 @@ function skippedHere(bf: RepositoryBackfill, repo?: string): Problem | undefined
 export function backfillState(bf: RepositoryBackfill, ago: (iso: string) => string, repo?: string): BackfillState {
   const phase = backfillPhase(bf);
   const when = bf.requestedAt ? ` ${ago(bf.requestedAt)}` : "";
-  const by = bf.requestedBy ? ` by ${bf.requestedBy}` : "";
+  const by = bf.requestedBy ? ` by ${requesterName(bf.requestedBy)}` : "";
   switch (phase) {
     case "AwaitingApproval":
       return {

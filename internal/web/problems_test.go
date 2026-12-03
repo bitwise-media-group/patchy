@@ -63,3 +63,22 @@ func TestIntegrationAndResetProblems(t *testing.T) {
 		t.Errorf("resetProblems() = %+v, want the newest reset's leftover only", got)
 	}
 }
+
+// Patchy's own recovery walk never holds a person's backfill back.
+func TestCooldownIgnoresRecovery(t *testing.T) {
+	done := metav1.NewTime(testClock.Add(-time.Hour))
+	walk := func(via v1alpha1.BackfillVia) v1alpha1.BackfillRequest {
+		b := v1alpha1.BackfillRequest{}
+		b.Spec.Via, b.Spec.Repositories = via, []string{"acme/shop"}
+		b.Status.Phase, b.Status.CompletedAt = v1alpha1.BackfillComplete, &done
+		return b
+	}
+	recovery := []v1alpha1.BackfillRequest{walk(v1alpha1.BackfillViaRecovery)}
+	if got := cooldownUntil(recovery, "acme/shop", 24*time.Hour, testClock); !got.IsZero() {
+		t.Errorf("cooldownUntil(recovery) = %v, want none", got)
+	}
+	granted := []v1alpha1.BackfillRequest{walk(v1alpha1.BackfillViaGrant)}
+	if got := cooldownUntil(granted, "acme/shop", 24*time.Hour, testClock); got.IsZero() {
+		t.Error("cooldownUntil(granted) = zero, want the cooldown")
+	}
+}

@@ -151,6 +151,13 @@ func serve(ctx context.Context, opts *cli.Options) error {
 		return err
 	}
 	signals := &integration.Signals{Client: mgr.GetClient(), Namespace: namespace, Log: log}
+	// Alerts a delivery names but the receiver cannot fetch are recovered by
+	// a backfill of their repositories, filed by every replica for its own
+	// deliveries.
+	recovery := &integration.Recovery{Client: mgr.GetClient(), Namespace: namespace, Log: log}
+	if err := mgr.Add(recovery); err != nil {
+		return err
+	}
 	receiver := &integration.Receiver{
 		Reader:     mgr.GetClient(),
 		Creds:      creds,
@@ -159,6 +166,8 @@ func serve(ctx context.Context, opts *cli.Options) error {
 		Namespace:  namespace,
 		OIDCIssuer: opts.String("google-oidc-issuer"),
 		Log:        log,
+		Recovery:   recovery,
+		Events:     mgr.GetEventRecorder("integration-controller"),
 	}
 
 	srv, err := webhook.NewServer(webhook.Config{

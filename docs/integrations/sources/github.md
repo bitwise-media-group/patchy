@@ -48,6 +48,28 @@ an issue. One with only `issues` tracks findings that arrived from another sourc
 Only the `created` and `reopened` alert actions produce a finding. GitHub already manages the state behind `fixed`,
 `closed_by_user`, `appeared_in_branch` and the other actions.
 
+### When an alert cannot be fetched
+
+A delivery carries a summary of the alert, so the receiver fetches the full alert from the API. That fetch happens after
+the delivery has been accepted (`202`), so GitHub records the delivery as a success and neither GitHub nor the
+[failed-delivery sweep](#the-failed-delivery-sweep) will send it again. When the fetch fails, patchy recovers the alert
+itself:
+
+1. A temporary failure (a `5xx`, a timeout) is retried in the controller: three tries, 30 seconds and a minute apart. A
+   rate limit that lifts within two minutes is waited out.
+2. If the fetch still fails, the controller logs it, records a `ForgeError` warning event on the Integration, and
+   collects the repository. Every 30 seconds it files one `BackfillRequest` per Integration for the repositories it
+   collected: `spec.via: recovery`, `spec.requestedBy: system:patchy`, naming each repository exactly (or each owner,
+   past 50 repositories). Every lost alert is an open one, so the backfill lists it.
+3. A repository an open request will already walk is not filed again. One a recovery request named in the last 10
+   minutes waits until then, so a repository whose alerts keep failing files at most one request every 10 minutes.
+
+The recovery request does the rest like any backfill: it retries a failing walk, skips a repository it may not list (and
+says why), and shows on the status page as **automatic recovery**. It works with a PAT credential too. Finished recovery
+requests expire after a day. A repository collected but not yet filed is lost if the controller's pod stops within those
+30 seconds, the same exposure as a delivery still waiting in the receiver's queue. Each replica files for the deliveries
+it accepted; a duplicate request does no harm, because ingestion is idempotent.
+
 ## What patchy keeps
 
 Unlike an SCC notification, the webhook payload is only a summary (the rule help markdown comes from the API). So ingest
@@ -242,6 +264,9 @@ The [admission policy](../../deployment/kustomize.md) `patchy-backfill-requests`
 - `spec.requestedBy` must be the creating user, so the audit trail holds.
 - A `spec.via: maintained` request comes only from the status server, after it has checked the requester's GitHub role
   on the repository (see [Connect GitHub](#connect-github)).
+- A `spec.via: recovery` request comes only from the integration-controller, which files it for alerts it could not
+  fetch (see [When an alert cannot be fetched](#when-an-alert-cannot-be-fetched)). It runs at once, and it does not
+  count towards the repositories view's cooldown.
 
 ### Phases
 

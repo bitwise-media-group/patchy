@@ -46,9 +46,10 @@ creates one).
 - apiGroups: [patchy.bitwisemedia.uk]
   resources: [investigations, remediations]
   verbs: [get, list, watch, deletecollection]
+{{- /* create: the recovery requests for alerts a delivery named but the receiver could not fetch */}}
 - apiGroups: [patchy.bitwisemedia.uk]
   resources: [backfillrequests]
-  verbs: [get, list, watch, delete]
+  verbs: [get, list, watch, create, delete]
 - apiGroups: [patchy.bitwisemedia.uk]
   resources: [backfillrequests/status]
   verbs: [get, update, patch]

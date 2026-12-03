@@ -46,6 +46,8 @@ const (
 	// backfillWaitRetry paces the re-check of a request held by its
 	// Integration (suspended, or its credential not Ready).
 	backfillWaitRetry = 5 * time.Minute
+	// recoveryTTL bounds how long a finished recovery request is kept.
+	recoveryTTL = 24 * time.Hour
 )
 
 // BackfillReconciler walks BackfillRequests: one bounded list-alerts walk
@@ -130,6 +132,17 @@ func (r *BackfillReconciler) ttl() time.Duration {
 	return r.TTL
 }
 
+// ttlFor is how long a finished request is kept: the TTL, but at most
+// recoveryTTL for a recovery request. Those are patchy's own, no cooldown
+// reads them, and a repository whose alerts keep failing to fetch files one
+// per recovery cooldown, so they must not pile up for a week.
+func (r *BackfillReconciler) ttlFor(b *v1alpha1.BackfillRequest) time.Duration {
+	if b.Spec.Via == v1alpha1.BackfillViaRecovery {
+		return min(r.ttl(), recoveryTTL)
+	}
+	return r.ttl()
+}
+
 // Reconcile advances one BackfillRequest.
 func (r *BackfillReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var bfr v1alpha1.BackfillRequest
@@ -203,7 +216,7 @@ func (r *BackfillReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 			slog.String("request", bfr.Name), slog.String("integration", integ.Name),
 			slog.Int("listed", int(st.Listed)), slog.Int("ingested", int(st.Ingested)),
 			slog.Int("skipped", int(st.SkippedRepositories)), slog.Bool("truncated", st.Truncated))
-		return r.writeStatus(ctx, &bfr, ctrl.Result{RequeueAfter: r.ttl()})
+		return r.writeStatus(ctx, &bfr, ctrl.Result{RequeueAfter: r.ttlFor(&bfr)})
 	case out.Final || st.Attempts >= maxBackfillAttempts:
 		return r.fail(ctx, &bfr, now, st.Error)
 	}
@@ -268,7 +281,7 @@ func (r *BackfillReconciler) awaitDecision(
 		st.Phase, st.CompletedAt, st.Error = v1alpha1.BackfillDenied, &metav1.Time{Time: now}, d.Reason
 		r.log().LogAttrs(ctx, slog.LevelInfo, "backfill request denied",
 			slog.String("request", bfr.Name), slog.String("by", d.By))
-		res, err = r.writeStatus(ctx, bfr, ctrl.Result{RequeueAfter: r.ttl()})
+		res, err = r.writeStatus(ctx, bfr, ctrl.Result{RequeueAfter: r.ttlFor(bfr)})
 		return res, err, true
 	}
 	return ctrl.Result{}, nil, false
@@ -299,7 +312,7 @@ func (r *BackfillReconciler) fail(
 	bfr.Status.Phase, bfr.Status.CompletedAt, bfr.Status.Error = v1alpha1.BackfillFailed, &metav1.Time{Time: now}, msg
 	r.log().LogAttrs(ctx, slog.LevelWarn, "backfill request failed",
 		slog.String("request", bfr.Name), slog.String("error", msg))
-	return r.writeStatus(ctx, bfr, ctrl.Result{RequeueAfter: r.ttl()})
+	return r.writeStatus(ctx, bfr, ctrl.Result{RequeueAfter: r.ttlFor(bfr)})
 }
 
 // expire deletes a request whose TTL, counted from since, has passed, and
@@ -307,7 +320,7 @@ func (r *BackfillReconciler) fail(
 func (r *BackfillReconciler) expire(
 	ctx context.Context, bfr *v1alpha1.BackfillRequest, since, now time.Time,
 ) (ctrl.Result, error) {
-	if left := since.Add(r.ttl()).Sub(now); left > 0 {
+	if left := since.Add(r.ttlFor(bfr)).Sub(now); left > 0 {
 		return ctrl.Result{RequeueAfter: left}, nil
 	}
 	if err := r.Delete(ctx, bfr); err != nil && !kerrors.IsNotFound(err) {

@@ -79,8 +79,8 @@ type Server struct {
 	// GitHub does during an outage.
 	failFetches int
 	pulls       map[int]*pull
-	git       gitData
-	next      int
+	git         gitData
+	next        int
 	// Now stamps created_at; tests override it to age issues instantly.
 	Now func() time.Time
 }

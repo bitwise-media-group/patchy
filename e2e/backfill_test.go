@@ -62,16 +62,16 @@ func TestBackfill(t *testing.T) {
 	// validated) is held for minutes, so file it once the Integration is
 	// Ready, as an operator would.
 	waitIntegrationReady(t, cl, "github")
-	first := createBackfillRequest(t, cl, "github", "op@acme.test", "acme/shop")
+	first := createBackfillRequest(t, cl, "github", "acme/shop")
 
 	backfillCheckFirst(t, cl, first)
-	second := createBackfillRequest(t, cl, "github", "op@acme.test", "acme/shop")
+	second := createBackfillRequest(t, cl, "github", "acme/shop")
 	backfillCheckRepeat(t, cl, second)
 
 	// A repository the credential may not list is skipped, and the rest of
 	// the walk goes on (#762).
 	gh.ForbidAlerts("acme", "locked")
-	skipping := createBackfillRequest(t, cl, "github", "op@acme.test", "acme/shop", "acme/locked")
+	skipping := createBackfillRequest(t, cl, "github", "acme/shop", "acme/locked")
 	st := waitBackfillPhase(t, cl, skipping, v1alpha1.BackfillComplete)
 	if st.Listed != 3 || st.SkippedRepositories != 1 || len(st.Skipped) != 1 ||
 		st.Skipped[0].Reason != v1alpha1.ForgeReasonForbidden || st.Skipped[0].Samples[0] != "acme/locked" {
@@ -80,7 +80,7 @@ func TestBackfill(t *testing.T) {
 
 	// A request naming an Integration that does not exist fails for good
 	// rather than retrying.
-	orphan := createBackfillRequest(t, cl, "no-such-integration", "op@acme.test", "acme/shop")
+	orphan := createBackfillRequest(t, cl, "no-such-integration", "acme/shop")
 	if st := waitBackfillPhase(t, cl, orphan, v1alpha1.BackfillFailed); st.Error == "" {
 		t.Errorf("orphan request status = %+v, want an error", st)
 	}
@@ -183,15 +183,18 @@ func backfillCheckRepeat(t *testing.T, cl *cluster, second string) {
 	}
 }
 
+// backfillRequester is who the e2e backfill requests name as their requester.
+const backfillRequester = "op@acme.test"
+
 // createBackfillRequest files a granted backfill of repos through the named
 // Integration, as the CLI would, and returns its name.
-func createBackfillRequest(t *testing.T, cl *cluster, integration, by string, repos ...string) string {
+func createBackfillRequest(t *testing.T, cl *cluster, integration string, repos ...string) string {
 	t.Helper()
 	bfr := &v1alpha1.BackfillRequest{
 		Namespace: namespace, GenerateName: "backfill-",
 		Spec: v1alpha1.BackfillRequestSpec{
 			IntegrationRef: v1alpha1.LocalObjectReference{Name: integration},
-			RequestedBy:    by,
+			RequestedBy:    backfillRequester,
 			Repositories:   repos,
 		},
 	}

@@ -29,6 +29,7 @@ The [shared flags](index.md#shared-flags), plus:
 | `--projection-concurrency`        | `PATCHY_PROJECTION_CONCURRENCY`        | `2`                    | Findings projected to tracking issues in parallel (each projection may spend GitHub requests)                                                                                           |
 | `--github-write-interval`         | `PATCHY_GITHUB_WRITE_INTERVAL`         | `1s`                   | Least time between two GitHub requests that create content from one App installation or token; `0s` turns it off. See [GitHub rate limits](#github-rate-limits)                         |
 | `--github-writes-per-hour`        | `PATCHY_GITHUB_WRITES_PER_HOUR`        | `450`                  | Most GitHub requests that create content from one App installation or token in any hour; `0` turns it off                                                                               |
+| `--forge-retry-window`            | `PATCHY_FORGE_RETRY_WINDOW`            | `1h`                   | How long a tracking-issue or alert write-back failing for a temporary reason is retried before it waits for a human retry. See [Forge errors](../operate/forge-errors.md)               |
 | `--internal-addr`                 | `PATCHY_INTERNAL_ADDR`                 | none (off)             | Listen address of the in-cluster [repository-access](#the-repository-access-endpoint) and [GitHub-user](#the-github-user-endpoints) endpoints; the deployments use `:9792`              |
 | `--status-server-service-account` | `PATCHY_STATUS_SERVER_SERVICE_ACCOUNT` | `patchy-status-server` | The one ServiceAccount, in `--namespace`, whose token the internal endpoints accept                                                                                                     |
 | `--backfill-request-ttl`          | `PATCHY_BACKFILL_REQUEST_TTL`          | `168h`                 | How long a finished or undecided [BackfillRequest](../integrations/sources/github.md#the-manual-backfill) is kept. It must outlast the status server's `--repository-backfill-cooldown` |
@@ -135,6 +136,19 @@ or stores them.
   suspended or not `Ready` is held without spending an attempt; a failing walk retries up to five times, backing off
   from one minute to 30. Finished and undecided requests are deleted after `--backfill-request-ttl`. It needs `get`,
   `list`, `watch` and `delete` on `backfillrequests` and `update` on `backfillrequests/status`.
+
+## Forge errors
+
+A tracking-issue write or an alert write-back that fails for any reason other than a rate limit is recorded on the
+Finding's `status.forgeErrors` (operation "open the tracking issue", "update the tracking issue" or "resolve the
+alerts") with GitHub's error and what to fix, and a `ForgeError` event. A temporary failure is retried with backoff for
+`--forge-retry-window`; a permanent one (issues turned off, the App not installed, a missing permission) stops at once.
+A stopped step makes no more requests until someone retries the finding. Each step is held on its own, so a broken
+tracking issue does not stop the alert write-back, or the other way round. Assigning the owners is best-effort: an owner
+GitHub will not assign is logged and skipped.
+
+This controller also announces, once per stall, a stalled fetch, push or pull request on the finding's tracking issue,
+with what to fix and how to retry. See [Forge errors](../operate/forge-errors.md).
 
 ## GitHub rate limits
 

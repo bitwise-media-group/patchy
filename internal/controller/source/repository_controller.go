@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"time"
 
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -22,6 +23,7 @@ import (
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/internal/artifact"
 	"github.com/bitwise-media-group/patchy/internal/forge"
+	"github.com/bitwise-media-group/patchy/internal/forgeerr"
 	"github.com/bitwise-media-group/patchy/internal/ghclient"
 )
 
@@ -43,6 +45,11 @@ type RepositoryReconciler struct {
 	// ClientFor returns the forge API client for a resolution; nil uses the
 	// Forges store (tests substitute a fake).
 	ClientFor func(ctx context.Context, res *forge.Resolved) (forgeClient, error)
+	// ForgeRetry decides how long a failing fetch is retried before the
+	// Repository stalls for a human retry.
+	ForgeRetry forgeerr.Policy
+	// Now tells time; nil means time.Now.
+	Now func() time.Time
 	// Log receives reconcile diagnostics; nil discards.
 	Log *slog.Logger
 }
@@ -72,6 +79,10 @@ func (r *RepositoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, nil
 	}
 
+	if res, held := r.held(ctx, &repo); held {
+		return res, nil
+	}
+
 	res, err := r.Forges.Resolve(ctx, repo.Namespace, repo.Spec.URL)
 	if err != nil {
 		return ctrl.Result{}, r.fail(ctx, &repo, forgeFailReason(err), err)
@@ -79,7 +90,7 @@ func (r *RepositoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 	gh, err := r.clientFor(ctx, res)
 	if err != nil {
-		return ctrl.Result{}, r.fail(ctx, &repo, "CredentialInvalid", err)
+		return r.forgeFailed(ctx, &repo, "CredentialInvalid", err)
 	}
 
 	// Pin the SHA exactly once: investigation and remediation must see the
@@ -89,11 +100,11 @@ func (r *RepositoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		branch := repo.Spec.Ref.Branch
 		if branch == "" {
 			if branch, err = gh.DefaultBranch(ctx, res.Repo); err != nil {
-				return ctrl.Result{}, r.fail(ctx, &repo, "ResolveFailed", err)
+				return r.forgeFailed(ctx, &repo, "ResolveFailed", err)
 			}
 		}
 		if sha, err = gh.HeadSHA(ctx, res.Repo, branch); err != nil {
-			return ctrl.Result{}, r.fail(ctx, &repo, "ResolveFailed", err)
+			return r.forgeFailed(ctx, &repo, "ResolveFailed", err)
 		}
 	}
 
@@ -102,6 +113,9 @@ func (r *RepositoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		if info, err = r.fetch(ctx, gh, res, sha, req.String()); err != nil {
 			if tooBig, ok := errors.AsType[*tooLargeError](err); ok {
 				return ctrl.Result{}, r.stall(ctx, &repo, sha, tooBig)
+			}
+			if dl, ok := errors.AsType[*downloadError](err); ok {
+				return r.forgeFailed(ctx, &repo, "FetchFailed", dl.err)
 			}
 			return ctrl.Result{}, r.fail(ctx, &repo, "FetchFailed", err)
 		}
@@ -123,6 +137,7 @@ func (r *RepositoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		ObservedGeneration: repo.Generation,
 	})
 	meta.RemoveStatusCondition(&repo.Status.Conditions, v1alpha1.ConditionStalled)
+	repo.Status.ForgeError = nil
 	repo.Status.ObservedGeneration = repo.Generation
 	if err := r.Status().Update(ctx, &repo); err != nil {
 		if kerrors.IsConflict(err) {
@@ -144,13 +159,20 @@ func (e *tooLargeError) Error() string {
 	return fmt.Sprintf("tarball exceeds the %d-byte artifact cap", e.max)
 }
 
+// downloadError marks the forge refusing the tarball, as opposed to the
+// artifact store failing to keep it.
+type downloadError struct{ err error }
+
+func (e *downloadError) Error() string { return e.err.Error() }
+func (e *downloadError) Unwrap() error { return e.err }
+
 // fetch downloads the tarball at sha and stores it under key.
 func (r *RepositoryReconciler) fetch(
 	ctx context.Context, gh forgeClient, res *forge.Resolved, sha, key string,
 ) (*artifact.Info, error) {
 	rc, err := gh.Tarball(ctx, res.Repo, sha)
 	if err != nil {
-		return nil, err
+		return nil, &downloadError{err: err}
 	}
 	defer func() { _ = rc.Close() }()
 	maxBytes := r.MaxArtifactBytes
@@ -176,9 +198,9 @@ type forgeClient interface {
 	Tarball(ctx context.Context, repo ghclient.Repo, ref string) (io.ReadCloser, error)
 }
 
-// fail records a not-ready condition and gives up until spec or forge
-// configuration changes re-queue the object (transient API errors return the
-// error for backoff instead).
+// fail records a not-ready condition for an error that is not the forge's:
+// forge resolution (which waits for a Forge or spec change) and the artifact
+// store (which backs off on the work queue).
 func (r *RepositoryReconciler) fail(ctx context.Context, repo *v1alpha1.Repository, reason string, cause error) error {
 	meta.SetStatusCondition(&repo.Status.Conditions, metav1.Condition{
 		Type:               v1alpha1.ConditionReady,
@@ -199,6 +221,101 @@ func (r *RepositoryReconciler) fail(ctx context.Context, repo *v1alpha1.Reposito
 		return nil
 	}
 	return cause
+}
+
+// forgeFailed handles a forge error while resolving or downloading the
+// repository. A rate limit requeues at its deadline and spends nothing.
+// Anything else is classified and recorded as status.forgeError, with
+// Ready=False (reason: the stage that failed): a temporary failure retries
+// with backoff, and a permanent one, or one past the retry window, stalls
+// (Stalled=True, reason: the forge error reason) until a human retries the
+// owning Finding.
+func (r *RepositoryReconciler) forgeFailed(
+	ctx context.Context, repo *v1alpha1.Repository, readyReason string, cause error,
+) (ctrl.Result, error) {
+	now := r.now()
+	if after, limited := ghclient.RequeueAfter(cause, now); limited {
+		meta.SetStatusCondition(&repo.Status.Conditions, metav1.Condition{
+			Type: v1alpha1.ConditionReady, Status: metav1.ConditionFalse, Reason: v1alpha1.ReasonRateLimited,
+			Message: cause.Error(), ObservedGeneration: repo.Generation,
+		})
+		if err := r.Status().Update(ctx, repo); err != nil && !kerrors.IsConflict(err) {
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{RequeueAfter: after}, nil
+	}
+	next := r.ForgeRetry.Record(repo.Status.ForgeError, v1alpha1.ForgeOpFetchRepository, forge.Classify(cause), now)
+	repo.Status.ForgeError = &next
+	meta.SetStatusCondition(&repo.Status.Conditions, metav1.Condition{
+		Type: v1alpha1.ConditionReady, Status: metav1.ConditionFalse, Reason: readyReason,
+		Message: next.Message, ObservedGeneration: repo.Generation,
+	})
+	if next.Stalled() {
+		meta.SetStatusCondition(&repo.Status.Conditions, metav1.Condition{
+			Type: v1alpha1.ConditionStalled, Status: metav1.ConditionTrue, Reason: next.Reason,
+			Message: next.Hint, ObservedGeneration: repo.Generation,
+		})
+	} else {
+		meta.RemoveStatusCondition(&repo.Status.Conditions, v1alpha1.ConditionStalled)
+	}
+	repo.Status.ObservedGeneration = repo.Generation
+	if err := r.Status().Update(ctx, repo); err != nil {
+		if kerrors.IsConflict(err) {
+			return ctrl.Result{Requeue: true}, nil
+		}
+		return ctrl.Result{}, errors.Join(cause, err)
+	}
+	attrs := make([]slog.Attr, 0, 5)
+	attrs = append(attrs,
+		slog.String("repository", repo.Namespace+"/"+repo.Name), slog.String("reason", next.Reason),
+		slog.Int("attempts", int(next.Attempts)), slog.String("error", cause.Error()))
+	if next.Stalled() {
+		r.log().LogAttrs(ctx, slog.LevelWarn, "repository fetch stalled; waiting for a retry", attrs...)
+		return ctrl.Result{}, nil
+	}
+	after := next.RetryAt.Sub(now)
+	r.log().LogAttrs(ctx, slog.LevelInfo, "repository fetch failed; will retry",
+		append(attrs, slog.Duration("retry_after", after))...)
+	return ctrl.Result{RequeueAfter: after}, nil
+}
+
+// held reports whether the Repository must not call the forge yet: its
+// failing fetch is still backing off, or has stalled with no human retry
+// since.
+func (r *RepositoryReconciler) held(ctx context.Context, repo *v1alpha1.Repository) (ctrl.Result, bool) {
+	fe := repo.Status.ForgeError
+	switch {
+	case fe == nil:
+		return ctrl.Result{}, false
+	case fe.Stalled() && !retryRequested(repo, fe):
+		return ctrl.Result{}, true
+	case fe.Stalled():
+		r.log().LogAttrs(ctx, slog.LevelInfo, "retrying stalled repository fetch",
+			slog.String("repository", repo.Namespace+"/"+repo.Name), slog.String("reason", fe.Reason))
+		return ctrl.Result{}, false
+	}
+	if wait, ok := forgeerr.Wait(fe, r.now()); ok {
+		return ctrl.Result{RequeueAfter: wait}, true
+	}
+	return ctrl.Result{}, false
+}
+
+// retryRequested reports whether the Repository carries a human retry
+// (handed on by the investigation gate) made after fe stalled.
+func retryRequested(repo *v1alpha1.Repository, fe *v1alpha1.ForgeError) bool {
+	v := repo.GetAnnotations()[v1alpha1.AnnotationRetry]
+	if v == "" || !fe.Stalled() {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, v)
+	return err == nil && at.After(fe.StalledAt.Time)
+}
+
+func (r *RepositoryReconciler) now() time.Time {
+	if r.Now == nil {
+		return time.Now()
+	}
+	return r.Now()
 }
 
 // stall records the Stalled condition for an over-cap artifact; only a spec

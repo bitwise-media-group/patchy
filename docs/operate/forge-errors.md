@@ -1,0 +1,90 @@
+# Forge errors
+
+patchy calls the forge (GitHub) all through the pipeline. It fetches the repository the agents work on, opens and
+updates the tracking issue, writes verdicts back to the scanner, pushes the fix and opens its pull request. Any of those
+can fail. This page covers what patchy does when one fails, where it shows the error, and how to get the finding moving
+again once you have fixed the cause.
+
+Rate limits are not forge errors. They are known waits: patchy holds the write until the limit lifts and then carries on
+by itself (`status.rateLimit`). See [GitHub rate limits](../configuration/integration-controller.md#github-rate-limits).
+
+## Temporary and permanent failures
+
+Every failure is classified from GitHub's answer:
+
+| Reason          | What GitHub said                                                                                 | Kind      |
+| --------------- | ------------------------------------------------------------------------------------------------ | --------- |
+| `RuleViolation` | A repository ruleset or branch protection rejected the change (`patchy/*` branches restricted)   | permanent |
+| `Forbidden`     | The App lacks a permission the request needs (`Resource not accessible by integration`)          | permanent |
+| `NotInstalled`  | The App is not installed on the repository, or the installation does not include it              | permanent |
+| `Unauthorized`  | The credential was rejected (a revoked App key, an expired token)                                | permanent |
+| `NotFound`      | The repository, branch or object does not exist, or the App cannot see it                        | permanent |
+| `Gone`          | It was deleted or the feature is turned off (issues disabled on the repository)                  | permanent |
+| `Archived`      | The repository is archived, so read-only                                                         | permanent |
+| `Invalid`       | The request was rejected for any other reason (a `422` with GitHub's explanation)                | permanent |
+| `Unavailable`   | A `5xx`, a timeout or a refused connection: the forge or the network path to it is having issues | temporary |
+
+A **temporary** failure is retried with backoff: 30 seconds, doubling each time up to 10 minutes. If it is still failing
+when the retry window closes (`--forge-retry-window`, `1h` by default; `config.forgeRetryWindow` in the chart), patchy
+stops. A **permanent** failure stops at once, because retrying cannot fix it.
+
+Once patchy stops, it makes no more requests for that step until someone retries it. Nothing loops in the background,
+and no work runs again just to hit the same error.
+
+## Where the error shows
+
+The finding keeps its phase. It does not fail or expire while it waits, and it gains:
+
+- `status.forgeErrors`: one entry per failing operation, with GitHub's message (including the rule a ruleset violation
+  broke), the reason, a hint saying what to change, the attempts so far, and either `retryAt` (patchy will try again by
+  itself) or `stalledAt` (it waits for a retry);
+- `Stalled=True` among its conditions, with the stopped operation's reason and hint;
+- a `ForgeError` event on each failure (`kubectl describe finding <name>`, or the Remediation or Repository);
+- on the [status page](status-page.md), a red **Couldn't …** panel on the finding with the hint and GitHub's words, and
+  a **Stalled** pill in the findings list;
+- in [`patchy describe finding`](cli.md), a **Forge error** section;
+- on the tracking issue, a one-time comment when the fetch, the push or the pull request stops, with what to fix and how
+  to retry. The tracking issue's own failures cannot be posted there; they show on the status page and in the CLI.
+
+| Operation                                          | Recorded on                          | Finding waits in  |
+| -------------------------------------------------- | ------------------------------------ | ----------------- |
+| fetch the repository                               | the Repository, mirrored to Finding  | `Enhanced`        |
+| open the tracking issue, update the tracking issue | the Finding                          | its current phase |
+| resolve the alerts                                 | the Finding                          | `Dismissed`       |
+| push the fix, open the pull request                | the Remediation, mirrored to Finding | `Remediating`     |
+
+## Retrying
+
+Fix the cause, then retry the finding: the **Retry** button on the status page, or
+
+```sh
+patchy retry finding <name>
+```
+
+Retry is the same action that recovers a `Failed` finding, and it needs the same `retry` RBAC verb. It is offered while
+a forge operation has stopped, whatever the phase. It resumes only the step that stopped:
+
+- **Push or pull request.** The agent already produced the fix. patchy keeps the change after the agent Job finishes (in
+  the `<remediation>-publish` ConfigMap, or the [run archive](../deployment/archival.md) when the change is too large),
+  and remembers the commit once GitHub has it. The retry points the branch at that commit, or uploads the change again
+  if GitHub has dropped it, then opens the pull request. The agent does not run again. A run waiting to push does not
+  hold one of the `maxConcurrentRemediations` slots, so it never blocks the queue.
+- **Repository fetch.** The investigation gate hands the retry on to the Repository, which resolves and downloads it
+  again; the gate then opens the investigation.
+- **Tracking issue or alert write-back.** The integration-controller runs the step again on its next pass.
+
+If the step fails again, a new run of attempts starts: a permanent failure stops at once, a temporary one gets a fresh
+retry window.
+
+Closing the tracking issue while a push waits hands the finding off as usual, and the waiting run is abandoned.
+
+## Common causes
+
+- **A ruleset blocks `patchy/*` branches.** GitHub answers the branch creation with `Repository rule violations found`.
+  Add the patchy App to the ruleset's bypass list, or exclude `patchy/**` from its target branches.
+- **The App lacks a permission.** Pushing needs `contents: write`, pull requests need `pull requests: write`, and
+  tracking issues need `issues: write`. Change the App's permissions, then accept the new permissions on each
+  installation.
+- **The App is not installed on the repository.** Add the repository to the installation (or install the App on the
+  organisation).
+- **The repository is archived.** Unarchive it and retry, or close the tracking issue to hand the finding off.

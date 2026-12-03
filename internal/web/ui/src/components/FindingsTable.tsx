@@ -67,7 +67,12 @@ function FindingRow({ finding }: { finding: FindingSummary }) {
               {finding.failure.outcome}
             </span>
           ) : null}
-          {finding.activeRun ? (
+          {finding.stalled ? (
+            <Pill tone="red" title="A forge request failed and waits for a retry">
+              Stalled
+            </Pill>
+          ) : null}
+          {finding.activeRun && !finding.stalled ? (
             <span class="inline-flex items-center gap-1.5 text-[12.5px] text-ink" title={`${finding.activeRun.kind} running`}>
               <span class="ps-live-dot" /> {finding.activeRun.kind}
             </span>

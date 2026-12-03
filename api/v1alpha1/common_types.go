@@ -48,7 +48,18 @@ const (
 	// Remediation children (label values cannot hold it), so the rollup can
 	// attribute spend to the repository even after the Finding is gone.
 	AnnotationRepo = "patchy.bitwisemedia.uk/repo"
+	// AnnotationRetry on a Repository carries the time (RFC 3339) of the
+	// human retry the investigation gate handed on from the owning
+	// Finding's spec.retry. A value after the Repository's stalled forge
+	// error resumes the fetch. The source-controller never reads Findings,
+	// so this is how the retry reaches it.
+	AnnotationRetry = "patchy.bitwisemedia.uk/retry"
 )
+
+// ForgeOpFetchRepository is the forge operation a Repository's forge error
+// records: resolving its head commit and downloading its tarball. The
+// investigation gate mirrors it onto the Finding under the same name.
+const ForgeOpFetchRepository = "fetch the repository"
 
 // Finalizers. The rollup finalizers guarantee no object is deleted before its
 // spend is aggregated into every scope (see FindingRollup); the jobs finalizer

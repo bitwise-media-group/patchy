@@ -8,12 +8,19 @@ import { PullRequestCard } from "./PullRequest";
 import { BudgetRows, RunAccountingRows } from "./RunUsage";
 import { Conversation } from "./Transcript";
 
+// REMEDIATION_OPS are the forge operations a remediation run performs
+// (remediation-controller's forgeErrors entries).
+const REMEDIATION_OPS: ReadonlySet<string> = new Set(["push the fix", "open the pull request"]);
+
 export function RemediationTab({ finding }: { finding: Finding }) {
   const rem = finding.remediation;
   const pr = finding.pullRequest;
   // A collected run whose push and pull request are still to happen: its
   // cost, report and transcript are recorded, but it has no outcome yet.
   const inFlight = rem?.name !== undefined && finding.activeRun?.name === rem.name;
+  // The push or the pull request failing: retrying, or stopped until a retry
+  // (the panel above the tabs says why).
+  const blocked = finding.forgeErrors?.find((e) => REMEDIATION_OPS.has(e.operation));
   return (
     <div class="pt-5 pb-2">
       {finding.phase === "Remediated" ? (
@@ -36,7 +43,11 @@ export function RemediationTab({ finding }: { finding: Finding }) {
             <div>
               <dt>Outcome</dt>
               <dd>
-                {inFlight ? (
+                {inFlight && blocked ? (
+                  <Pill tone={blocked.stalledAt ? "red" : "amber"}>
+                    {blocked.stalledAt ? `Couldn't ${blocked.operation}` : `Retrying: ${blocked.operation}`}
+                  </Pill>
+                ) : inFlight ? (
                   <Pill tone="amber">Opening pull request</Pill>
                 ) : rem.success === undefined ? (
                   rem.outcome ?? DASH
@@ -71,7 +82,7 @@ export function RemediationTab({ finding }: { finding: Finding }) {
             {rateLimitText(rem.rateLimit)}
           </div>
         ) : null}
-        {finding.activeRun && !inFlight ? (
+        {finding.activeRun && !inFlight && !finding.stalled ? (
           <p class="mt-3 inline-flex items-center gap-1.5 font-mono text-[12px] text-ink">
             <span class="ps-live-dot" /> {finding.activeRun.kind} <span class="ps-mono-tag">{finding.activeRun.name}</span> is
             running now.

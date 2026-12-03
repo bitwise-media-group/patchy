@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { failureHeadline, failureTab, failureText, rateLimitText } from "./format";
+import { failureHeadline, failureTab, failureText, forgeErrorStatus, forgeErrorTitle, rateLimitText } from "./format";
 
 describe("rateLimitText", () => {
   const now = Date.parse("2026-07-21T08:51:00Z");
@@ -51,5 +51,32 @@ describe("failure", () => {
     const long = failureText({ ...commit, message: "x".repeat(500) }, 60);
     expect(long).toHaveLength(60);
     expect(long).toEndWith("…");
+  });
+});
+
+describe("forge errors", () => {
+  const now = Date.parse("2026-07-21T08:51:00Z");
+  const base = {
+    operation: "push the fix",
+    reason: "RuleViolation" as const,
+    attempts: 1,
+    firstFailedAt: "2026-07-21T08:50:00Z",
+    lastFailedAt: "2026-07-21T08:50:00Z",
+  };
+
+  test("the title says what failed and why", () => {
+    expect(forgeErrorTitle(base)).toBe("Couldn't push the fix: a ruleset or branch protection rejected it");
+  });
+
+  test("a stalled error asks for a retry", () => {
+    expect(forgeErrorStatus({ ...base, stalledAt: "2026-07-21T08:50:00Z" }, now)).toBe(
+      "patchy stopped retrying after 1 attempt. Fix the cause, then use Retry.",
+    );
+  });
+
+  test("a retrying error says when", () => {
+    const text = forgeErrorStatus({ ...base, reason: "Unavailable", attempts: 3, retryAt: "2026-07-21T08:53:00Z" }, now);
+    expect(text).toStartWith("Retrying at ");
+    expect(text).toEndWith("(in 2m, 3 attempts so far).");
   });
 });

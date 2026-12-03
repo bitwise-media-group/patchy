@@ -117,7 +117,8 @@ spec:
               conditions:
                 description: |-
                   Conditions of the repository (Ready: artifact available; Stalled:
-                  cannot fetch, or artifact over the size cap).
+                  the forge keeps refusing the fetch, or the artifact is over the size
+                  cap).
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -183,6 +184,79 @@ spec:
                     type: string
                 required:
                 - name
+                type: object
+              forgeError:
+                description: |-
+                  ForgeError is set while resolving or downloading the repository keeps
+                  failing, and cleared once the artifact is ready. Once it has stalled
+                  (Stalled=True), the repository waits for a human retry on its
+                  Finding.
+                properties:
+                  attempts:
+                    description: Attempts counts the consecutive failures.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  firstFailedAt:
+                    description: |-
+                      FirstFailedAt is the first failure in the run; the retry window
+                      starts here.
+                    format: date-time
+                    type: string
+                  hint:
+                    description: Hint says what an operator should change before retrying.
+                    maxLength: 1024
+                    type: string
+                  lastFailedAt:
+                    description: LastFailedAt is the latest failure.
+                    format: date-time
+                    type: string
+                  message:
+                    description: |-
+                      Message is the forge's own explanation, with any detail it gave (the
+                      rule a ruleset violation broke, say).
+                    maxLength: 2048
+                    type: string
+                  operation:
+                    description: |-
+                      Operation is what failed, as a verb phrase ("push the fix", "open the
+                      tracking issue"). It keys the entry: one operation, one record.
+                    type: string
+                  permanent:
+                    description: Permanent marks a failure that retrying cannot fix
+                      by itself.
+                    type: boolean
+                  reason:
+                    description: Reason classifies the failure.
+                    enum:
+                    - Unauthorized
+                    - Forbidden
+                    - NotInstalled
+                    - NotFound
+                    - Gone
+                    - Archived
+                    - RuleViolation
+                    - Invalid
+                    - Unavailable
+                    type: string
+                  retryAt:
+                    description: |-
+                      RetryAt is when the controller tries again on its own. Unset once
+                      the operation has stalled.
+                    format: date-time
+                    type: string
+                  stalledAt:
+                    description: |-
+                      StalledAt is when patchy stopped retrying. A spec.retry on the
+                      Finding made after it resumes the operation.
+                    format: date-time
+                    type: string
+                required:
+                - attempts
+                - firstFailedAt
+                - lastFailedAt
+                - operation
+                - reason
                 type: object
               observedGeneration:
                 description: ObservedGeneration is the last spec generation acted

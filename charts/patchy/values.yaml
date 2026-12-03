@@ -109,6 +109,15 @@ config:
     # limit off.
     githubWriteInterval: 1s
     githubWritesPerHour: 450
+    # How long a forge (GitHub) request that fails for a temporary reason
+    # (a 5xx, a timeout) is retried, with backoff from 30s up to 10m, before
+    # patchy stops and waits for a human retry. A permanent failure (a
+    # ruleset blocking the patchy/* branch, a missing App permission, an
+    # archived repository) waits at once. Either way the finding shows the
+    # forge's error and what to fix, and a retry (status page or
+    # `patchy retry finding`) resumes only the failed step. Used by the
+    # integration, source and remediation controllers.
+    forgeRetryWindow: 1h
     # Extra PATCHY_* keys rendered verbatim into every controller's ConfigMap
     # (full variable name -> value); wins over anything the chart derives.
     # Per-controller extras live at <controller>.config.extra and win over

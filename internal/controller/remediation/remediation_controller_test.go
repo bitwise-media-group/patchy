@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -400,6 +402,7 @@ func TestSpawnerRespawnsAfterSettledCompleteChild(t *testing.T) {
 
 // fakeCRRunner fakes the CRRunner interface (the jobs client).
 type fakeCRRunner struct {
+	gone       bool // the Job's TTL has deleted it
 	created    []jobs.Spec
 	done       bool
 	finishedAt time.Time
@@ -417,6 +420,9 @@ func (f *fakeCRRunner) Result(context.Context, string) (jobs.RunOutput, error) {
 }
 
 func (f *fakeCRRunner) Status(context.Context, string) (jobs.Status, error) {
+	if f.gone {
+		return jobs.Status{}, kerrors.NewNotFound(batchv1.Resource("jobs"), "job-rem-1")
+	}
 	st := jobs.Status{Done: f.done, FinishedAt: f.finishedAt}
 	if f.done {
 		st.Succeeded = 1
@@ -429,21 +435,31 @@ func (f *fakeCRRunner) Delete(context.Context, string) error { return nil }
 // fakeForge records pushes and PRs.
 type fakeForge struct {
 	pushed  []string // branches
+	commits []string // the commit each push was asked to reuse
+	pushErr error    // returned by Push while set
 	prs     []string // branches
 	prCalls int
-	prErr   error // returned by EnsurePR while set
+	prErr   error    // returned by EnsurePR while set
+	bodies  []string // each pull request's body
 }
 
-func (f *fakeForge) Push(_ context.Context, _, _, branch string, cs *envelope.Changeset) (string, error) {
+func (f *fakeForge) Push(
+	_ context.Context, _, _, branch string, cs *envelope.Changeset, commit string,
+) (string, error) {
 	if cs == nil {
 		panic("push without changeset")
 	}
 	f.pushed = append(f.pushed, branch)
+	f.commits = append(f.commits, commit)
+	if f.pushErr != nil {
+		return "", f.pushErr
+	}
 	return "c0ffee", nil
 }
 
-func (f *fakeForge) EnsurePR(_ context.Context, _, _, branch, _, _ string) (int64, string, error) {
+func (f *fakeForge) EnsurePR(_ context.Context, _, _, branch, _, body string) (int64, string, error) {
 	f.prCalls++
+	f.bodies = append(f.bodies, body)
 	if f.prErr != nil {
 		return 0, "", f.prErr
 	}

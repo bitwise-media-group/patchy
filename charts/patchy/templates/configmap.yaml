@@ -34,6 +34,9 @@ goes for :8080 (integration) and :9790 (source).
     "PATCHY_HEALTH_ADDR" ":8081"
     "PATCHY_LOG_LEVEL" ($own.logLevel | default $g.logLevel)
 }}
+{{- if has $c.name (list "integration-controller" "source-controller" "remediation-controller") }}
+{{- $_ := set $data "PATCHY_FORGE_RETRY_WINDOW" $g.forgeRetryWindow }}
+{{- end }}
 {{- if eq $c.name "integration-controller" }}
 {{- $_ := set $data "PATCHY_LISTEN_ADDR" ":8080" }}
 {{- $_ := set $data "PATCHY_ACCUMULATION_WINDOW" $own.accumulationWindow }}

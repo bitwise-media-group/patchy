@@ -119,9 +119,11 @@ results, and sets the verdict edges on Finding status).
 - apiGroups: [patchy.bitwisemedia.uk]
   resources: [investigations/status]
   verbs: [get, update, patch]
+# patch: the gate hands a human retry of a stalled fetch on to the
+# Repository as its retry annotation.
 - apiGroups: [patchy.bitwisemedia.uk]
   resources: [repositories]
-  verbs: [create, get, list, watch]
+  verbs: [create, get, list, watch, patch]
 - apiGroups: [patchy.bitwisemedia.uk]
   resources: [forges]
   verbs: [get, list, watch]
@@ -180,12 +182,13 @@ remediations (as well as on status) to remove the rollup finalizer.
 - apiGroups: [""]
   resources: [secrets]
   verbs: [get]
-# The agent transcript each run saves: a ConfigMap owner-referenced to the
-# run, so the Finding's TTL cascade removes it. No list/watch, because the
-# controller only ever reads it by its own deterministic name.
+# The agent transcript each run saves, and the collected fix kept until it
+# is pushed (deleted once the run settles): ConfigMaps owner-referenced to
+# the run, so the Finding's TTL cascade removes them. No list/watch, because
+# the controller only ever reads them by their own deterministic names.
 - apiGroups: [""]
   resources: [configmaps]
-  verbs: [create, get, update]
+  verbs: [create, get, update, delete]
 {{- end }}
 - apiGroups: [coordination.k8s.io]
   resources: [leases]

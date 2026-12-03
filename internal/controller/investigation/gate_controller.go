@@ -155,13 +155,75 @@ func (r *GateReconciler) ensureRepository(ctx context.Context, fnd *v1alpha1.Fin
 	if err != nil {
 		return false, err
 	}
-	if meta.IsStatusConditionTrue(repo.Status.Conditions, v1alpha1.ConditionStalled) {
+	if c := meta.FindStatusCondition(repo.Status.Conditions, v1alpha1.ConditionStalled); c != nil &&
+		c.Status == metav1.ConditionTrue && repo.Status.ForgeError == nil {
 		// Oversized artifact: a human must intervene.
 		return false, r.park(ctx, fnd, "ArtifactStalled",
 			"repository artifact exceeds the size cap", true)
 	}
+	if err := r.syncRepositoryForgeError(ctx, fnd, &repo); err != nil {
+		return false, err
+	}
 	ready := meta.IsStatusConditionTrue(repo.Status.Conditions, v1alpha1.ConditionReady)
 	return ready, nil
+}
+
+// syncRepositoryForgeError keeps the Finding's view of its Repository's
+// fetch failure in step: the Repository's forge error is mirrored onto
+// status.forgeErrors (and Stalled), and cleared once the fetch succeeds. A
+// human retry of a stalled fetch is handed on to the Repository as its
+// retry annotation, since the source-controller does not read Findings.
+func (r *GateReconciler) syncRepositoryForgeError(
+	ctx context.Context, fnd *v1alpha1.Finding, repo *v1alpha1.Repository,
+) error {
+	fe := repo.Status.ForgeError
+	if fe.Stalled() && v1alpha1.ForgeRetryRequested(fnd, fe) {
+		at := fnd.Spec.Retry.At.UTC().Format(time.RFC3339)
+		if repo.GetAnnotations()[v1alpha1.AnnotationRetry] != at {
+			patch := client.MergeFrom(repo.DeepCopy())
+			if repo.Annotations == nil {
+				repo.Annotations = map[string]string{}
+			}
+			repo.Annotations[v1alpha1.AnnotationRetry] = at
+			if err := r.Patch(ctx, repo, patch); err != nil {
+				return fmt.Errorf("hand retry to repository %s: %w", repo.Name, err)
+			}
+			r.log().LogAttrs(ctx, slog.LevelInfo, "stalled repository fetch retried",
+				slog.String("finding", fnd.Name), slog.String("by", fnd.Spec.Retry.By))
+		}
+	}
+
+	have := v1alpha1.ForgeErrorFor(fnd.Status.ForgeErrors, v1alpha1.ForgeOpFetchRepository)
+	if sameForgeError(have, fe) {
+		return nil
+	}
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var cur v1alpha1.Finding
+		if err := r.Get(ctx, client.ObjectKeyFromObject(fnd), &cur); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		if sameForgeError(v1alpha1.ForgeErrorFor(cur.Status.ForgeErrors, v1alpha1.ForgeOpFetchRepository), fe) {
+			return nil
+		}
+		if fe == nil {
+			v1alpha1.RemoveForgeError(&cur.Status.ForgeErrors, v1alpha1.ForgeOpFetchRepository)
+		} else {
+			v1alpha1.SetForgeError(&cur.Status.ForgeErrors, *fe)
+		}
+		v1alpha1.SyncStalledCondition(&cur)
+		return r.Status().Update(ctx, &cur)
+	})
+}
+
+// sameForgeError reports whether a mirrored forge error already says what
+// the source does, so an unchanged mirror is not rewritten (every Finding
+// status write requeues it).
+func sameForgeError(have, want *v1alpha1.ForgeError) bool {
+	if have == nil || want == nil {
+		return have == want
+	}
+	return have.Attempts == want.Attempts && have.Reason == want.Reason &&
+		have.Stalled() == want.Stalled() && have.LastFailedAt.Equal(&want.LastFailedAt)
 }
 
 // openInvestigation creates the next Investigation attempt and moves the

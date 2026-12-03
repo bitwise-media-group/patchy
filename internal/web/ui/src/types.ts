@@ -148,6 +148,34 @@ export interface RateLimit {
   operation?: string; // a verb phrase: "open the pull request"
 }
 
+// ForgeErrorReason classifies a failed forge request (api ForgeReason*).
+export type ForgeErrorReason =
+  | "Unauthorized"
+  | "Forbidden"
+  | "NotInstalled"
+  | "NotFound"
+  | "Gone"
+  | "Archived"
+  | "RuleViolation"
+  | "Invalid"
+  | "Unavailable";
+
+// ForgeError is a forge operation that keeps failing (api ForgeError):
+// patchy retries it with backoff until retryAt, or has stopped (stalledAt)
+// and waits for a human retry once the cause is fixed.
+export interface ForgeError {
+  operation: string; // a verb phrase: "push the fix"
+  reason: ForgeErrorReason;
+  message?: string; // the forge's own explanation
+  hint?: string; // what to change before retrying
+  permanent?: boolean;
+  attempts: number;
+  firstFailedAt: string;
+  lastFailedAt: string;
+  retryAt?: string;
+  stalledAt?: string;
+}
+
 export interface Enrichment {
   enhancer: string;
   owners?: string[];
@@ -361,6 +389,9 @@ export interface FindingSummary {
   lastFailureReason?: string;
   failure?: Failure;
   completedAt?: string;
+  // stalled: a forge operation waits for a human retry (forgeErrors on the
+  // detail say which and why).
+  stalled?: boolean;
   // authorization: verbs the requesting user may invoke on this finding.
   // Empty or absent means read-only; the action bar does not render.
   userActions?: ActionVerb[];
@@ -387,6 +418,8 @@ export interface Finding extends FindingSummary {
   // rateLimit: the tracking issue or the alert write-back is held by a GitHub
   // rate limit.
   rateLimit?: RateLimit;
+  // forgeErrors: forge operations that keep failing, retrying or stalled.
+  forgeErrors?: ForgeError[];
   enrichments?: Enrichment[];
   investigation?: InvestigationDetail;
   remediation?: RemediationDetail;

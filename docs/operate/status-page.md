@@ -87,6 +87,10 @@ The note appears only when the edge that ended the finding was a failure. A find
 someone closing its tracking issue, shows no note, even if an earlier attempt failed. The same stage and outcome code
 are in the finding's JSON as `failure`, next to the raw `lastFailureReason`.
 
+A finding that has not stopped but is stuck on a GitHub request shows that request's error in the same place: what
+failed, GitHub's reason, what to change, and whether patchy is still retrying or waits for **Retry**. The findings list
+marks such a finding **Stalled**. See [Forge errors](forge-errors.md).
+
 ![A finding awaiting approval, with the action bar](../assets/images/status-finding-detail.jpg#only-dark)
 ![A finding awaiting approval, with the action bar](../assets/images/status-finding-detail-light.jpg#only-light)
 

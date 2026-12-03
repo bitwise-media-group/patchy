@@ -74,6 +74,7 @@ nav = [
     { "The status page" = "operate/status-page.md" },
     { "The patchy CLI" = "operate/cli.md" },
     { "Observability" = "operate/observability.md" },
+    { "Forge errors" = "operate/forge-errors.md" },
   ] },
   # cli/patchy.md is the root of the generated per-command reference
   # (`mise run docs`); every other cli/patchy_*.md page is reached from it.

@@ -1,6 +1,6 @@
 // Formatting helpers. Absent figures render as a dash, never as false zeros.
 
-import type { Failure, HoldReason, Level, Phase, RateLimit, Recommendation, Usage } from "./types";
+import type { Failure, ForgeError, HoldReason, Level, Phase, RateLimit, Recommendation, Usage } from "./types";
 
 export const DASH = "–";
 
@@ -156,6 +156,36 @@ export function failureText(f: Failure, max = 240): string {
   if (f.outcome) s += ` (${f.outcome})`;
   if (f.message && f.stage !== "review") s += `: ${f.message.replace(/\s+/g, " ").trim()}`;
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+// FORGE_REASON_TITLES says, in a phrase, why a forge request failed.
+const FORGE_REASON_TITLES: Record<ForgeError["reason"], string> = {
+  Unauthorized: "the forge rejected patchy's credential",
+  Forbidden: "patchy lacks the permission",
+  NotInstalled: "the App is not installed on the repository",
+  NotFound: "the forge could not find it",
+  Gone: "it was deleted or turned off",
+  Archived: "the repository is archived",
+  RuleViolation: "a ruleset or branch protection rejected it",
+  Invalid: "the forge rejected the request",
+  Unavailable: "the forge is unavailable",
+};
+
+// forgeErrorTitle heads a forge error: "Couldn't push the fix: a ruleset or
+// branch protection rejected it".
+export function forgeErrorTitle(e: ForgeError): string {
+  return `Couldn't ${e.operation}: ${FORGE_REASON_TITLES[e.reason] ?? e.reason}`;
+}
+
+// forgeErrorStatus says what happens next: patchy retries by itself, or
+// waits for a human retry.
+export function forgeErrorStatus(e: ForgeError, now = Date.now()): string {
+  const tries = e.attempts === 1 ? "1 attempt" : `${e.attempts} attempts`;
+  if (e.stalledAt) {
+    return `patchy stopped retrying after ${tries}. Fix the cause, then use Retry.`;
+  }
+  if (!e.retryAt || new Date(e.retryAt).getTime() <= now) return `Retrying shortly (${tries} so far).`;
+  return `Retrying at ${formatDate(e.retryAt)} (${formatIn(e.retryAt, now)}, ${tries} so far).`;
 }
 
 // formatConfidence renders the CRD's decimal string ("0.93") as "93%".

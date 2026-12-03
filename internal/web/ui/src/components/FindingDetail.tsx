@@ -7,6 +7,7 @@ import { Icon } from "./icons";
 import { ActionBar } from "./ActionBar";
 import { DetailHeader } from "./DetailHeader";
 import { FailureNote } from "./FailureNote";
+import { ForgeErrors } from "./ForgeErrors";
 import { AlertsTab } from "./AlertsTab";
 import { InvestigationTab } from "./InvestigationTab";
 import { OverviewTab } from "./OverviewTab";
@@ -60,6 +61,9 @@ export function FindingDetail({
           ) : null}
         </div>
       ) : null}
+      {/* Why the finding is stuck: a forge request waiting to be retried, or
+          the failure that stopped it. */}
+      <ForgeErrors finding={finding} />
       <FailureNote finding={finding} tab={tab} />
       <div class="mt-1 grid grid-cols-[minmax(0,1fr)_300px] gap-7 max-lg:grid-cols-1">
         <div class="min-w-0">

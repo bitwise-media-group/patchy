@@ -19,6 +19,7 @@ import (
 	"github.com/bitwise-media-group/patchy/internal/cli"
 	"github.com/bitwise-media-group/patchy/internal/controller/integration"
 	"github.com/bitwise-media-group/patchy/internal/forge"
+	"github.com/bitwise-media-group/patchy/internal/forgeerr"
 	"github.com/bitwise-media-group/patchy/internal/ghclient"
 	"github.com/bitwise-media-group/patchy/internal/kube"
 	"github.com/bitwise-media-group/patchy/internal/repoaccess"
@@ -54,6 +55,7 @@ func newServeCmd(opts *cli.Options) *cobra.Command {
 	f.Duration("github-write-interval", ghclient.DefaultWritePace.Interval,
 		"least time between two GitHub requests that create content (POST, PATCH, PUT, DELETE) "+
 			"from one App installation or token; 0 disables the spacing")
+	f.Duration(forgeerr.WindowFlag, forgeerr.DefaultWindow, forgeerr.WindowUsage)
 	f.Int("github-writes-per-hour", ghclient.DefaultWritePace.PerHour,
 		"most GitHub requests that create content from one App installation or token in any hour; "+
 			"0 disables the cap")
@@ -184,6 +186,7 @@ func serve(ctx context.Context, opts *cli.Options) error {
 	fp := &integration.FindingReconciler{
 		Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Creds: creds, Namespace: namespace,
 		Concurrency: opts.Int("projection-concurrency"),
+		ForgeRetry:  forgeerr.Policy{Window: opts.Duration(forgeerr.WindowFlag)},
 		Events:      mgr.GetEventRecorder("integration-controller"), Log: log,
 	}
 	if err := fp.SetupWithManager(mgr); err != nil {

@@ -27,7 +27,7 @@ const cliNote = "Approved from the patchy CLI."
 // verbHelp is the one-line description of each action.
 var verbHelp = map[string]string{
 	action.VerbApprove:  "Approve a finding, releasing a hold or reviving a handed-off finding",
-	action.VerbRetry:    "Retry a failed finding from the state it failed in",
+	action.VerbRetry:    "Retry a failed finding, or a forge request patchy stopped retrying",
 	action.VerbRecheck:  "Look again for the repository of a finding handed off without one",
 	action.VerbExpedite: "Expedite a finding past the accumulation window and the queue",
 	action.VerbSuspend:  "Suspend a finding, pausing its progress through the pipeline",

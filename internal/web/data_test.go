@@ -83,6 +83,12 @@ func fullFinding() *v1alpha1.Finding {
 			RateLimit: &v1alpha1.RateLimitHold{
 				Until: done, Reason: "secondary", Operation: "update the tracking issue",
 			},
+			ForgeErrors: []v1alpha1.ForgeError{{
+				Operation: "push the fix", Reason: v1alpha1.ForgeReasonRuleViolation, Permanent: true,
+				Message: "POST /repos/acme/orders/git/refs: 422 Repository rule violations found",
+				Hint:    "Exempt patchy/** branches, then retry.", Attempts: 1,
+				FirstFailedAt: done, LastFailedAt: done, StalledAt: &done,
+			}},
 			Owners: []string{"dev"},
 			Enrichments: []v1alpha1.Enrichment{
 				{Enhancer: "cmdb", Owners: []string{"team-a"}, Markdown: "owner: team-a", AppliedAt: at},
@@ -192,7 +198,7 @@ func TestFindingsPageProjection(t *testing.T) {
 		"advisories", "ruleID", "title", "severity", "suspend", "phase",
 		"firstObservedAt", "accumulateUntil", "owners", "priority",
 		"investigation", "remediation", "pullRequest",
-		"attempts", "activeRun", "lastFailureReason", "failure", "completedAt", "userActions",
+		"attempts", "activeRun", "lastFailureReason", "failure", "completedAt", "stalled", "userActions",
 	} {
 		if _, ok := f[key]; !ok {
 			t.Errorf("finding summary JSON is missing %q", key)
@@ -202,7 +208,7 @@ func TestFindingsPageProjection(t *testing.T) {
 	// carries it.
 	for _, key := range []string{
 		"description", "alerts", "overflowAlerts", "related", "approval",
-		"phaseTimes", "tracking", "rateLimit", "enrichments", "totalUsage",
+		"phaseTimes", "tracking", "rateLimit", "forgeErrors", "enrichments", "totalUsage",
 	} {
 		if _, ok := f[key]; ok {
 			t.Errorf("finding summary JSON leaked detail field %q", key)
@@ -234,7 +240,7 @@ func TestBuildFindingDetailProjection(t *testing.T) {
 		"title", "description", "severity", "alerts", "overflowAlerts", "related", "suspend",
 		"approval", "phase", "phaseTimes", "firstObservedAt", "accumulateUntil", "tracking", "rateLimit",
 		"owners", "enrichments", "priority", "investigation", "remediation", "pullRequest",
-		"attempts", "activeRun", "lastFailureReason", "failure", "completedAt", "userActions",
+		"attempts", "activeRun", "lastFailureReason", "failure", "completedAt", "stalled", "forgeErrors", "userActions",
 	} {
 		if _, ok := f[key]; !ok {
 			t.Errorf("finding detail JSON is missing %q", key)
@@ -245,6 +251,10 @@ func TestBuildFindingDetailProjection(t *testing.T) {
 	if want := (&Failure{Stage: "repository", Outcome: "artifact_stalled",
 		Message: "repository artifact exceeds the size cap"}); !reflect.DeepEqual(out.Failure, want) {
 		t.Errorf("failure = %+v, want %+v", out.Failure, want)
+	}
+	if fe := out.ForgeErrors; len(fe) != 1 || fe[0].Reason != "RuleViolation" || fe[0].StalledAt == "" ||
+		fe[0].Hint == "" {
+		t.Errorf("forgeErrors = %+v, want the stalled rule violation with its hint", fe)
 	}
 	// The tracking wire type drops the server-only integration field.
 	if tracking := f["tracking"].(map[string]any); tracking["integration"] != nil {

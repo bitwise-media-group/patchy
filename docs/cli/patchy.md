@@ -41,7 +41,7 @@ Run `patchy can-i` to see your grants.
 * [patchy mirror](patchy_mirror.md)	 - Mirror upstream helm charts and OCI artifacts into a platform registry
 * [patchy recheck](patchy_recheck.md)	 - Look again for the repository of a finding handed off without one
 * [patchy resume](patchy_resume.md)	 - Resume a suspended finding
-* [patchy retry](patchy_retry.md)	 - Retry a failed finding from the state it failed in
+* [patchy retry](patchy_retry.md)	 - Retry a failed finding, or a forge request patchy stopped retrying
 * [patchy review](patchy_review.md)	 - Read an agent's report on a finding
 * [patchy suspend](patchy_suspend.md)	 - Suspend a finding, pausing its progress through the pipeline
 

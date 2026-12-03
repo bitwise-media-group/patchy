@@ -162,7 +162,7 @@ RBAC verb on `findings.patchy.bitwisemedia.uk`.
 | Action   | Spec field      | Available when                    | Effect                                                                |
 | -------- | --------------- | --------------------------------- | --------------------------------------------------------------------- |
 | Approve  | `spec.approval` | `AwaitingApproval` or `HandedOff` | Releases the hold, or revives a handed-off finding into the queue     |
-| Retry    | `spec.retry`    | `Failed`                          | Recovers the finding to the state it failed from                      |
+| Retry    | `spec.retry`    | `Failed`, or any phase `Stalled`  | Recovers the finding, or resumes the forge step that stopped          |
 | Recheck  | `spec.recheck`  | `HandedOff` with no repository    | Looks for the repository again, or takes one a human names            |
 | Expedite | `spec.expedite` | any phase up to `Queued`          | Skips the waiting stages and jumps both queues for the finding's life |
 | Suspend  | `spec.suspend`  | any non-terminal phase            | Pauses pipeline progress until cleared                                |
@@ -186,6 +186,11 @@ A retry recovers a `Failed` finding to the recoverable state immediately before 
 reverts to `Enhanced`, and the investigation gate opens the next attempt. A failed remediation, or a pull request closed
 without merging, re-queues to `Queued`, and the remediation spawner creates the next attempt. The recovery uses up the
 retry and sets the `Retried` condition. If the finding fails again, it needs another retry.
+
+A retry also resumes a [forge operation patchy stopped retrying](../operate/forge-errors.md): fetching the repository,
+writing the tracking issue or the alert verdict, or pushing the fix and opening its pull request. Such a finding keeps
+its phase with `Stalled=True` rather than failing, and the retry runs only the step that stopped. A retry made after the
+stall resumes it; the step stalling again stamps a later `stalledAt`, which the same retry cannot resume.
 
 ### Recheck
 
@@ -220,7 +225,7 @@ a Finding **while** enhancement runs, so the close of the window cannot be a pha
 | Condition              | On                                                     | Meaning                                                                                                      |
 | ---------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
 | `Ready`                | every kind                                             | The summary condition                                                                                        |
-| `Stalled`              | every kind                                             | Cannot progress without operator action (ambiguous forge match, oversized artifact)                          |
+| `Stalled`              | every kind                                             | Cannot progress without operator action: an oversized artifact, or a forge operation waiting for a retry     |
 | `AccumulationComplete` | Finding                                                | The accumulation window closed; the gate may admit                                                           |
 | `ContextEnhanced`      | Finding                                                | The enhancer chain ran                                                                                       |
 | `Investigated`         | Finding                                                | Analysis completed; the reason carries the verdict                                                           |

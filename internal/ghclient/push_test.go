@@ -6,9 +6,13 @@ package ghclient
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
+
+	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 )
 
 func TestHeadSHA(t *testing.T) {
@@ -181,5 +185,103 @@ func TestPushBranchBlobErrorSurfaces(t *testing.T) {
 
 	if _, err := c.PushBranch(context.Background(), testRepo, pushRequest); err == nil {
 		t.Fatal("PushBranch() error = nil, want the blob failure")
+	}
+}
+
+// TestPushBranchRulesetRejectionSurfaces pins #756: a 422 from a ruleset
+// that forbids creating the branch must come back as it is (classified as a
+// rule violation, carrying the commit), not be replaced by the force
+// update's "Reference does not exist".
+func TestPushBranchRulesetRejectionSurfaces(t *testing.T) {
+	mux, c := newFakeClient(t)
+	mux.HandleFunc("POST /repos/o/r/git/blobs", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(t, w, `{"sha":"blob1"}`)
+	})
+	mux.HandleFunc("POST /repos/o/r/git/trees", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(t, w, `{"sha":"tree1"}`)
+	})
+	mux.HandleFunc("POST /repos/o/r/git/commits", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(t, w, `{"sha":"newcommit"}`)
+	})
+	mux.HandleFunc("POST /repos/o/r/git/refs", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		writeJSON(t, w, `{"message":"Repository rule violations found\n\n`+
+			`Cannot create ref due to creations being restricted.\n\n"}`)
+	})
+	patched := false
+	mux.HandleFunc("PATCH /repos/o/r/git/refs/heads/patchy/issue-9", func(w http.ResponseWriter, _ *http.Request) {
+		patched = true
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		writeJSON(t, w, `{"message":"Reference does not exist"}`)
+	})
+
+	_, err := c.PushBranch(context.Background(), testRepo, pushRequest)
+	if err == nil {
+		t.Fatal("PushBranch() error = nil, want the ruleset rejection")
+	}
+	if patched {
+		t.Error("a ruleset rejection fell back to force-updating a branch that does not exist")
+	}
+	pe, ok := errors.AsType[*PushError](err)
+	if !ok || pe.Commit != "newcommit" {
+		t.Fatalf("PushBranch() error = %v, want a *PushError carrying newcommit", err)
+	}
+	f := Classify(err)
+	if f.Reason != v1alpha1.ForgeReasonRuleViolation || !f.Permanent {
+		t.Errorf("Classify() = %+v, want a permanent RuleViolation", f)
+	}
+	if !strings.Contains(f.Message, "creations being restricted") {
+		t.Errorf("Classify() message = %q, want GitHub's explanation", f.Message)
+	}
+}
+
+// TestPushBranchReusesCommit: a retry carrying the earlier commit uploads
+// nothing and only points the branch.
+func TestPushBranchReusesCommit(t *testing.T) {
+	mux, c := newFakeClient(t)
+	order, _, refs := pushFake(t, mux)
+	mux.HandleFunc("GET /repos/o/r/git/commits/oldcommit", func(w http.ResponseWriter, _ *http.Request) {
+		*order = append(*order, "get-commit")
+		writeJSON(t, w, `{"sha":"oldcommit"}`)
+	})
+
+	req := pushRequest
+	req.Commit = "oldcommit"
+	sha, err := c.PushBranch(context.Background(), testRepo, req)
+	if err != nil {
+		t.Fatalf("PushBranch() error = %v", err)
+	}
+	if sha != "oldcommit" {
+		t.Errorf("PushBranch() = %q, want the reused commit", sha)
+	}
+	if want := []string{"get-commit", "create-ref"}; !reflect.DeepEqual(*order, want) {
+		t.Errorf("call order = %v, want %v", *order, want)
+	}
+	if (*refs)[0]["sha"] != "oldcommit" {
+		t.Errorf("create-ref body = %v, want oldcommit", (*refs)[0])
+	}
+}
+
+// TestPushBranchRecreatesMissingCommit: a reused commit the forge no longer
+// has is created again from the change.
+func TestPushBranchRecreatesMissingCommit(t *testing.T) {
+	mux, c := newFakeClient(t)
+	order, _, _ := pushFake(t, mux)
+	mux.HandleFunc("GET /repos/o/r/git/commits/oldcommit", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		writeJSON(t, w, `{"message":"Not Found"}`)
+	})
+
+	req := pushRequest
+	req.Commit = "oldcommit"
+	sha, err := c.PushBranch(context.Background(), testRepo, req)
+	if err != nil {
+		t.Fatalf("PushBranch() error = %v", err)
+	}
+	if sha != "newcommit" {
+		t.Errorf("PushBranch() = %q, want the recreated commit", sha)
+	}
+	if want := []string{"blob", "blob", "tree", "commit", "create-ref"}; !reflect.DeepEqual(*order, want) {
+		t.Errorf("call order = %v, want %v", *order, want)
 	}
 }

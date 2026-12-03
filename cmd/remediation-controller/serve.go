@@ -19,6 +19,7 @@ import (
 	"github.com/bitwise-media-group/patchy/internal/controller/remediation"
 	"github.com/bitwise-media-group/patchy/internal/controller/rollup"
 	"github.com/bitwise-media-group/patchy/internal/forge"
+	"github.com/bitwise-media-group/patchy/internal/forgeerr"
 	"github.com/bitwise-media-group/patchy/internal/ghclient"
 	"github.com/bitwise-media-group/patchy/internal/jobs"
 	"github.com/bitwise-media-group/patchy/internal/kube"
@@ -59,6 +60,7 @@ func newServeCmd(opts *cli.Options) *cobra.Command {
 	f.Int("github-writes-per-hour", ghclient.DefaultWritePace.PerHour,
 		"most GitHub requests that create content from one App installation or token in any hour; "+
 			"0 disables the cap")
+	f.Duration(forgeerr.WindowFlag, forgeerr.DefaultWindow, forgeerr.WindowUsage)
 	f.Duration("finding-ttl", rollup.DefaultTTL,
 		"how long completed findings are kept before deletion; 0 keeps them forever")
 
@@ -218,6 +220,8 @@ func serve(ctx context.Context, opts *cli.Options) error {
 	}
 	rem := &remediation.RemediationReconciler{
 		Client:        mgr.GetClient(),
+		APIReader:     mgr.GetAPIReader(),
+		ForgeRetry:    forgeerr.Policy{Window: opts.Duration(forgeerr.WindowFlag)},
 		Runner:        runner,
 		Forge:         remediation.NewForgeWriter(forges),
 		Namespace:     namespace,

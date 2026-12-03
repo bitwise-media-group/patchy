@@ -207,6 +207,12 @@ spec:
               branch:
                 description: Branch carrying the pushed fix.
                 type: string
+              commit:
+                description: |-
+                  Commit is the fix's commit on the forge, recorded as soon as it
+                  exists and before the branch points at it, so a retried push reuses
+                  it instead of uploading the content again.
+                type: string
               conditions:
                 description: Conditions of the run (Complete, RolledUp*).
                 items:
@@ -268,6 +274,78 @@ spec:
                 description: Confidence decimal string in [0, 1].
                 pattern: ^(0(\.[0-9]{1,4})?|1(\.0{1,4})?)$
                 type: string
+              forgeError:
+                description: |-
+                  ForgeError is set while the push or the pull request keeps failing,
+                  and cleared once it succeeds. Once it has stalled, the run waits for
+                  a human retry on its Finding; the agent does not run again.
+                properties:
+                  attempts:
+                    description: Attempts counts the consecutive failures.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  firstFailedAt:
+                    description: |-
+                      FirstFailedAt is the first failure in the run; the retry window
+                      starts here.
+                    format: date-time
+                    type: string
+                  hint:
+                    description: Hint says what an operator should change before retrying.
+                    maxLength: 1024
+                    type: string
+                  lastFailedAt:
+                    description: LastFailedAt is the latest failure.
+                    format: date-time
+                    type: string
+                  message:
+                    description: |-
+                      Message is the forge's own explanation, with any detail it gave (the
+                      rule a ruleset violation broke, say).
+                    maxLength: 2048
+                    type: string
+                  operation:
+                    description: |-
+                      Operation is what failed, as a verb phrase ("push the fix", "open the
+                      tracking issue"). It keys the entry: one operation, one record.
+                    type: string
+                  permanent:
+                    description: Permanent marks a failure that retrying cannot fix
+                      by itself.
+                    type: boolean
+                  reason:
+                    description: Reason classifies the failure.
+                    enum:
+                    - Unauthorized
+                    - Forbidden
+                    - NotInstalled
+                    - NotFound
+                    - Gone
+                    - Archived
+                    - RuleViolation
+                    - Invalid
+                    - Unavailable
+                    type: string
+                  retryAt:
+                    description: |-
+                      RetryAt is when the controller tries again on its own. Unset once
+                      the operation has stalled.
+                    format: date-time
+                    type: string
+                  stalledAt:
+                    description: |-
+                      StalledAt is when patchy stopped retrying. A spec.retry on the
+                      Finding made after it resumes the operation.
+                    format: date-time
+                    type: string
+                required:
+                - attempts
+                - firstFailedAt
+                - lastFailedAt
+                - operation
+                - reason
+                type: object
               grantedAt:
                 description: GrantedAt is when the scheduler granted the run its slot.
                 format: date-time
@@ -317,7 +395,9 @@ spec:
                 - number
                 type: object
               pushedCommit:
-                description: PushedCommit is the SHA of the pushed commit.
+                description: |-
+                  PushedCommit is the SHA of the pushed commit, set once the branch
+                  points at it.
                 type: string
               rateLimit:
                 description: |-
@@ -357,6 +437,8 @@ spec:
                   Stage is the agent accounting for the run. It is recorded as soon as
                   the Job's result is collected, before the push and the pull request,
                   so a run whose pull request is still to open already shows its cost.
+                  A Running run with a stage no longer holds a scheduler slot: its
+                  agent has finished, and only the forge writes remain.
                 properties:
                   archive:
                     description: |-

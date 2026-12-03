@@ -34,7 +34,9 @@ func (c *Client) Tarball(ctx context.Context, repo Repo, ref string) (io.ReadClo
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
-		return nil, fmt.Errorf("ghclient: download archive for %s@%s: status %d", repo, ref, resp.StatusCode)
+		return nil, fmt.Errorf("ghclient: %w", &StatusError{
+			Op: fmt.Sprintf("download archive for %s@%s", repo, ref), StatusCode: resp.StatusCode,
+		})
 	}
 	return resp.Body, nil
 }

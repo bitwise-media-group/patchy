@@ -309,7 +309,8 @@
                 "priorityAgingInterval",
                 "priorityAgingCap",
                 "githubWriteInterval",
-                "githubWritesPerHour"
+                "githubWritesPerHour",
+                "forgeRetryWindow"
             ],
             "properties": {
                 "logLevel": {
@@ -332,6 +333,9 @@
                 "githubWritesPerHour": {
                     "type": "integer",
                     "minimum": 0
+                },
+                "forgeRetryWindow": {
+                    "$ref": "#/definitions/duration"
                 },
                 "extra": {
                     "$ref": "#/definitions/extraEnv"

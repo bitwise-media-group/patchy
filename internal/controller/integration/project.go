@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +26,8 @@ import (
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/internal/failure"
+	"github.com/bitwise-media-group/patchy/internal/forge"
+	"github.com/bitwise-media-group/patchy/internal/forgeerr"
 	"github.com/bitwise-media-group/patchy/internal/generic"
 	"github.com/bitwise-media-group/patchy/internal/ghas"
 	"github.com/bitwise-media-group/patchy/internal/ghclient"
@@ -59,6 +62,10 @@ const (
 	// annotation because telling the scanner and telling the humans are
 	// independent, so a failure of either must not suppress the other.
 	AnnotationResolvedSource = "patchy.bitwisemedia.uk/resolved-source"
+	// AnnotationProjectedStall records the stalled forge operation (its
+	// operation and stall time) whose notice was posted, so each stall is
+	// announced once and a later stall of the same operation again.
+	AnnotationProjectedStall = "patchy.bitwisemedia.uk/projected-stall"
 )
 
 // trackerClient is the subset of ghclient.Client the projection needs; tests
@@ -108,8 +115,12 @@ type FindingReconciler struct {
 	// GenericResolver overrides the generic write-back construction in tests.
 	GenericResolver func(ctx context.Context, integ *v1alpha1.Integration) (source.Resolver, error)
 	// Events records a RateLimited event on a finding whose projection is
-	// waiting for a GitHub rate limit to lift; nil records none.
+	// waiting for a GitHub rate limit to lift, and a ForgeError event on
+	// one whose projection fails; nil records none.
 	Events events.EventRecorder
+	// ForgeRetry decides how long a failing projection step is retried
+	// before it waits for a human retry.
+	ForgeRetry forgeerr.Policy
 	// Log receives diagnostics; nil discards.
 	Log *slog.Logger
 }
@@ -132,22 +143,180 @@ func (r *FindingReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	// The verdict write-back is independent of the tracking projection. A
 	// finding with no tracking issue (repo-less, or with tracking disabled
 	// entirely) must still have its alerts resolved in the tool they came
-	// from, or they sit open there after patchy has closed them here.
-	if err := r.resolveSource(ctx, &fnd); err != nil {
-		return r.rateLimited(ctx, &fnd, err, opResolveAlerts, requeue)
+	// from, or they sit open there after patchy has closed them here. Each
+	// step fails, backs off and stalls on its own.
+	result := ctrl.Result{RequeueAfter: requeue}
+	resolved, res, err := r.step(ctx, &fnd, opResolveAlerts, []string{opResolveAlerts}, r.resolveSource, requeue)
+	if err != nil {
+		return ctrl.Result{}, err
 	}
+	result = soonest(result, res)
 
 	op := opUpdateIssue
 	if fnd.Status.Tracking == nil {
 		op = opOpenIssue
 	}
-	if err := r.project(ctx, &fnd); err != nil {
-		return r.rateLimited(ctx, &fnd, err, op, requeue)
+	projected, res, err := r.step(ctx, &fnd, op, []string{opOpenIssue, opUpdateIssue}, r.project, requeue)
+	if err != nil {
+		return ctrl.Result{}, err
 	}
-	if fnd.Status.RateLimit != nil {
+	result = soonest(result, res)
+	if resolved && projected && fnd.Status.RateLimit != nil {
 		r.setRateLimit(ctx, &fnd, nil)
 	}
-	return ctrl.Result{RequeueAfter: requeue}, nil
+	return result, nil
+}
+
+// soonest merges two requeue decisions, keeping the earlier wait.
+func soonest(a, b ctrl.Result) ctrl.Result {
+	if b.RequeueAfter > 0 && (a.RequeueAfter == 0 || b.RequeueAfter < a.RequeueAfter) {
+		a.RequeueAfter = b.RequeueAfter
+	}
+	return a
+}
+
+// step runs one forge-writing step of the projection under the forge
+// error policy. ops are the status.forgeErrors entries the step owns, and
+// op is the one a failure now records. A step whose last failure is still
+// backing off, or has stalled with no human retry since, is skipped
+// without calling the forge. ok reports a clean pass.
+//
+// A rate limit requeues at its deadline (see rateLimited) and spends
+// nothing. A Kubernetes API error is returned for the work queue's
+// backoff. Any other error is the forge's: it is classified and recorded
+// on the finding, and retried with backoff until it stalls (at once for a
+// permanent failure). A clean pass clears the step's record.
+func (r *FindingReconciler) step(
+	ctx context.Context, fnd *v1alpha1.Finding, op string, ops []string,
+	run func(context.Context, *v1alpha1.Finding) error, requeue time.Duration,
+) (ok bool, res ctrl.Result, err error) {
+	if held, wait := r.forgeHeld(fnd, ops); held {
+		return false, ctrl.Result{RequeueAfter: wait}, nil
+	}
+	runErr := run(ctx, fnd)
+	if runErr == nil {
+		return true, ctrl.Result{}, r.forgeRecovered(ctx, fnd, ops)
+	}
+	if _, limited := ghclient.LimitOf(runErr, time.Now()); limited {
+		res, err := r.rateLimited(ctx, fnd, runErr, op, requeue)
+		return false, res, err
+	}
+	var status kerrors.APIStatus
+	if errors.As(runErr, &status) {
+		return false, ctrl.Result{}, runErr
+	}
+	res, err = r.forgeFailed(ctx, fnd, op, ops, runErr)
+	return false, res, err
+}
+
+// forgeHeld reports whether a step must not call the forge yet: one of its
+// operations is backing off (wait is how long), or has stalled and no
+// human retry has come since (wait is zero: the retry requeues it).
+func (r *FindingReconciler) forgeHeld(fnd *v1alpha1.Finding, ops []string) (bool, time.Duration) {
+	for _, op := range ops {
+		e := v1alpha1.ForgeErrorFor(fnd.Status.ForgeErrors, op)
+		switch {
+		case e == nil:
+		case e.Stalled():
+			if !v1alpha1.ForgeRetryRequested(fnd, e) {
+				return true, 0
+			}
+		default:
+			if wait, ok := forgeerr.Wait(e, r.now()); ok {
+				return true, wait
+			}
+		}
+	}
+	return false, 0
+}
+
+// forgeFailed records a failed projection step on the finding
+// (status.forgeErrors, Stalled, an event) and returns when to try again:
+// after the backoff, or never by itself once it has stalled.
+func (r *FindingReconciler) forgeFailed(
+	ctx context.Context, fnd *v1alpha1.Finding, op string, ops []string, cause error,
+) (ctrl.Result, error) {
+	now := r.now()
+	var prev *v1alpha1.ForgeError
+	for _, o := range ops {
+		if e := v1alpha1.ForgeErrorFor(fnd.Status.ForgeErrors, o); e != nil {
+			prev = e
+		}
+	}
+	next := r.ForgeRetry.Record(prev, op, forge.Classify(cause), now)
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var cur v1alpha1.Finding
+		if err := r.live().Get(ctx, client.ObjectKeyFromObject(fnd), &cur); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		for _, o := range ops {
+			v1alpha1.RemoveForgeError(&cur.Status.ForgeErrors, o)
+		}
+		v1alpha1.SetForgeError(&cur.Status.ForgeErrors, next)
+		v1alpha1.SyncStalledCondition(&cur)
+		if err := r.Status().Update(ctx, &cur); err != nil {
+			return err
+		}
+		fnd.Status.ForgeErrors, fnd.Status.Conditions = cur.Status.ForgeErrors, cur.Status.Conditions
+		return nil
+	})
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	attrs := make([]slog.Attr, 0, 6)
+	attrs = append(attrs,
+		slog.String("finding", fnd.Name), slog.String("operation", op), slog.String("reason", next.Reason),
+		slog.Int("attempts", int(next.Attempts)), slog.String("error", cause.Error()))
+	if next.Stalled() {
+		r.log().LogAttrs(ctx, slog.LevelWarn, "finding projection stalled; waiting for a retry", attrs...)
+		if r.Events != nil {
+			r.Events.Eventf(fnd, nil, corev1.EventTypeWarning, v1alpha1.ReasonForgeError, "Project",
+				"could not %s (%s), waiting for a retry: %s %s", op, next.Reason, next.Message, next.Hint)
+		}
+		return ctrl.Result{}, nil
+	}
+	after := next.RetryAt.Sub(now)
+	r.log().LogAttrs(ctx, slog.LevelInfo, "finding projection failed; will retry",
+		append(attrs, slog.Duration("retry_after", after))...)
+	if r.Events != nil {
+		r.Events.Eventf(fnd, nil, corev1.EventTypeWarning, v1alpha1.ReasonForgeError, "Project",
+			"could not %s (%s), retrying at %s: %s", op, next.Reason,
+			next.RetryAt.UTC().Format(time.RFC3339), next.Message)
+	}
+	return ctrl.Result{RequeueAfter: after}, nil
+}
+
+// forgeRecovered clears a step's forge errors after a clean pass.
+func (r *FindingReconciler) forgeRecovered(ctx context.Context, fnd *v1alpha1.Finding, ops []string) error {
+	owned := func(f *v1alpha1.Finding) bool {
+		for _, op := range ops {
+			if v1alpha1.ForgeErrorFor(f.Status.ForgeErrors, op) != nil {
+				return true
+			}
+		}
+		return false
+	}
+	if !owned(fnd) {
+		return nil
+	}
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var cur v1alpha1.Finding
+		if err := r.live().Get(ctx, client.ObjectKeyFromObject(fnd), &cur); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		if !owned(&cur) {
+			return nil
+		}
+		for _, op := range ops {
+			v1alpha1.RemoveForgeError(&cur.Status.ForgeErrors, op)
+		}
+		v1alpha1.SyncStalledCondition(&cur)
+		if err := r.Status().Update(ctx, &cur); err != nil {
+			return err
+		}
+		fnd.Status.ForgeErrors, fnd.Status.Conditions = cur.Status.ForgeErrors, cur.Status.Conditions
+		return nil
+	})
 }
 
 // The GitHub writes a projection can wait on, as RateLimitHold operations.
@@ -486,7 +655,50 @@ func (r *FindingReconciler) projectComments(
 			return err
 		}
 	}
-	return nil
+	return r.projectStall(ctx, fnd, tracker, repo, number)
+}
+
+// projectStall tells the issue's humans, once per stall, that a forge
+// operation elsewhere in the pipeline (fetching the repository, pushing the
+// fix, opening its pull request) has stopped and what to fix before
+// retrying. Stalls of the projection's own operations are not announced:
+// the issue they would be posted on is what is failing.
+func (r *FindingReconciler) projectStall(
+	ctx context.Context, fnd *v1alpha1.Finding, tracker trackerClient, repo ghclient.Repo, number int,
+) error {
+	stalled := slices.DeleteFunc(v1alpha1.StalledForgeErrors(fnd), func(e v1alpha1.ForgeError) bool {
+		return e.Operation == opResolveAlerts || e.Operation == opOpenIssue || e.Operation == opUpdateIssue
+	})
+	if len(stalled) == 0 {
+		return nil
+	}
+	stall := &stalled[0]
+	key := stall.Operation + "@" + stall.StalledAt.UTC().Format(time.RFC3339)
+	if fnd.GetAnnotations()[AnnotationProjectedStall] == key {
+		return nil
+	}
+	if owed, err := r.owed(ctx, fnd, AnnotationProjectedStall, key); err != nil || !owed {
+		return err
+	}
+	if err := r.notify(ctx, tracker, repo, number, fnd.Status.Owners, stallNotice(fnd, stall)); err != nil {
+		return err
+	}
+	return r.markProjected(ctx, fnd, map[string]string{AnnotationProjectedStall: key})
+}
+
+// stallNotice is the comment announcing a stalled forge operation.
+func stallNotice(fnd *v1alpha1.Finding, e *v1alpha1.ForgeError) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "patchy could not %s (%s) and has stopped retrying.", e.Operation, e.Reason)
+	if e.Hint != "" {
+		b.WriteString("\n\n" + e.Hint)
+	}
+	if e.Message != "" {
+		b.WriteString("\n\nThe forge said: `" + strings.ReplaceAll(e.Message, "`", "'") + "`")
+	}
+	fmt.Fprintf(&b, "\n\nOnce that is fixed, retry the finding from the status page or with "+
+		"`patchy retry finding %s`.", fnd.Name)
+	return b.String()
 }
 
 // projectReport posts one stage child's report comment, once: annotation
@@ -642,8 +854,15 @@ func (r *FindingReconciler) notify(
 		return err
 	}
 	if len(owners) > 0 {
+		// Best-effort: the notice is posted, and an owner GitHub will not
+		// assign (not a collaborator, say) must neither stall the
+		// projection nor, by failing the pass, post the notice twice.
 		if err := tracker.Assign(ctx, repo, number, owners); err != nil {
-			return err
+			if _, limited := ghclient.LimitOf(err, time.Now()); limited {
+				return err
+			}
+			r.log().LogAttrs(ctx, slog.LevelWarn, "assign tracking issue owners",
+				slog.Int("issue", number), slog.Any("owners", owners), slog.String("error", err.Error()))
 		}
 	}
 	return nil
@@ -1078,6 +1297,13 @@ func (r *FindingReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		WithOptions(controller.Options{MaxConcurrentReconciles: max(1, r.Concurrency)}).
 		Named("finding-projection").
 		Complete(r)
+}
+
+func (r *FindingReconciler) log() *slog.Logger {
+	if r.Log == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return r.Log
 }
 
 func (r *FindingReconciler) now() time.Time {

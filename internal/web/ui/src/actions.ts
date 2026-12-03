@@ -43,6 +43,12 @@ function pending(f: Finding, req: { at: string } | undefined): boolean {
   return !f.completedAt || req.at > f.completedAt;
 }
 
+// stalledRetryable reports a forge operation patchy has stopped retrying
+// with no human retry since (api ForgeRetryRequested): a retry resumes it.
+export function stalledRetryable(f: Finding): boolean {
+  return (f.forgeErrors ?? []).some((e) => !!e.stalledAt && !(f.retry && f.retry.at > e.stalledAt));
+}
+
 // revivable reports a handed-off finding an approval can actually revive:
 // remediation needs a repository and an investigation to work from
 // (remediation-controller's revivable gate).
@@ -52,7 +58,8 @@ function revivable(f: Finding): boolean {
 
 // availableActions returns what the state machine allows right now:
 //   approve:  AwaitingApproval → Queued, or HandedOff → Queued (revival)
-//   retry:    recover a Failed finding to the state it failed from
+//   retry:    recover a Failed finding to the state it failed from, or
+//             resume a forge operation that stalled
 //   recheck:  look again for a handed-off finding's missing repository
 //   expedite: skip the waiting stages (accumulation, min age, queue)
 //   suspend:  pause a non-terminal, not-yet-suspended finding
@@ -60,7 +67,7 @@ function revivable(f: Finding): boolean {
 export function availableActions(f: Finding): ActionVerb[] {
   const verbs: ActionVerb[] = [];
   if (f.phase === "AwaitingApproval" || revivable(f)) verbs.push("approve");
-  if (retryTarget(f) !== null && !pending(f, f.retry)) verbs.push("retry");
+  if ((retryTarget(f) !== null && !pending(f, f.retry)) || stalledRetryable(f)) verbs.push("retry");
   if (f.recheckable && !pending(f, f.recheck)) verbs.push("recheck");
   if (!f.expedite && f.phase && EXPEDITABLE_PHASES.has(f.phase)) verbs.push("expedite");
   if (f.suspend) {

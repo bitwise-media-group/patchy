@@ -29,6 +29,7 @@ type fakeForgeClient struct {
 	headSHA       string
 	tarball       string
 	headCalls     int
+	headErr       error // returned by HeadSHA while set
 }
 
 func (f *fakeForgeClient) DefaultBranch(context.Context, ghclient.Repo) (string, error) {
@@ -37,6 +38,9 @@ func (f *fakeForgeClient) DefaultBranch(context.Context, ghclient.Repo) (string,
 
 func (f *fakeForgeClient) HeadSHA(context.Context, ghclient.Repo, string) (string, error) {
 	f.headCalls++
+	if f.headErr != nil {
+		return "", f.headErr
+	}
 	return f.headSHA, nil
 }
 

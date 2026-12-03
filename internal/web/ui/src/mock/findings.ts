@@ -402,6 +402,103 @@ const findings: Finding[] = [
     },
   },
   {
+    // Remediating, with its push stalled: a repository ruleset forbids
+    // creating patchy/* branches. The fix is kept, the slot is free, and the
+    // finding waits for a retry once the ruleset lets patchy through.
+    name: "gh-cs-toolchain-2b7e91",
+    createdAt: "2026-07-20T11:03:12Z",
+    integration: "github-bitwise",
+    source: "github-code-scanning",
+    repository: {
+      type: "github",
+      url: "https://github.com/bitwise-media-group/toolchain",
+      name: "bitwise-media-group/toolchain",
+      defaultBranch: "main",
+    },
+    advisories: ["CWE-78"],
+    ruleID: "go/command-injection",
+    title: "Command injection in task runner argument expansion",
+    description:
+      "Task arguments are passed to `sh -c` after variable expansion, so a value containing `;` runs a " +
+      "second command.",
+    severity: "high",
+    alerts: [
+      {
+        id: "alerts/64",
+        url: "https://github.com/bitwise-media-group/toolchain/security/code-scanning/64",
+        locations: [
+          {
+            path: "internal/tasks/run.go",
+            startLine: 88,
+            snippet: 'cmd := exec.Command("sh", "-c", expand(task.Run, vars))',
+          },
+        ],
+      },
+    ],
+    phase: "Remediating",
+    phaseTimes: [
+      { phase: "Opened", at: "2026-07-20T11:03:12Z" },
+      { phase: "Enhanced", at: "2026-07-20T12:04:40Z" },
+      { phase: "Investigating", at: "2026-07-20T12:06:02Z" },
+      { phase: "Queued", at: "2026-07-20T12:31:47Z" },
+      { phase: "Remediating", at: "2026-07-21T07:12:09Z" },
+    ],
+    firstObservedAt: "2026-07-20T11:03:12Z",
+    tracking: { issueNumber: 212, url: "https://github.com/bitwise-media-group/toolchain/issues/212", state: "open" },
+    stalled: true,
+    forgeErrors: [
+      {
+        operation: "push the fix",
+        reason: "RuleViolation",
+        message:
+          "POST /repos/bitwise-media-group/toolchain/git/refs: 422 Repository rule violations found " +
+          "Cannot create ref due to creations being restricted.",
+        hint:
+          "A repository ruleset or branch protection rejected the change. Let the patchy App bypass it, " +
+          "or exempt patchy/** branches, then retry.",
+        permanent: true,
+        attempts: 1,
+        firstFailedAt: "2026-07-21T07:41:55Z",
+        lastFailedAt: "2026-07-21T07:41:55Z",
+        stalledAt: "2026-07-21T07:41:55Z",
+      },
+    ],
+    owners: ["platform"],
+    priority: "high",
+    investigation: {
+      name: "gh-cs-toolchain-2b7e91-inv-1",
+      attempt: 1,
+      outcome: "ok",
+      recommendation: "remediate",
+      confidence: "0.93",
+      exploitability: "high",
+      likelihood: "medium",
+      impact: "high",
+      completedAt: "2026-07-20T12:31:47Z",
+    },
+    remediation: {
+      name: "gh-cs-toolchain-2b7e91-rem-1",
+      attempt: 1,
+      transcript: { turns: 6 },
+      report:
+        "## Change\n\nTask commands now run as an argument vector (`exec.Command(argv[0], argv[1:]...)`) " +
+        "instead of through `sh -c`, so expanded values are never parsed by a shell.\n\n## Verification\n\n" +
+        "Added a test whose variable holds `x; touch pwned`; no second command runs. Full test suite passes.",
+      harness: "claude-code",
+      model: "claude-sonnet-5",
+      numTurns: 24,
+      usage: {
+        inputTokens: 39_100,
+        outputTokens: 9_600,
+        cacheReadTokens: 588_000,
+        cacheCreationTokens: 35_200,
+        costMicroUSD: 1_780_000,
+      },
+    },
+    attempts: { investigation: 1, remediation: 1 },
+    activeRun: { kind: "remediation", name: "gh-cs-toolchain-2b7e91-rem-1" },
+  },
+  {
     name: "gh-cs-dke-podcast-7d01b3",
     createdAt: "2026-07-15T11:47:56Z",
     integration: "github-bitwise",

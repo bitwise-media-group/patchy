@@ -511,6 +511,19 @@ type FindingStatus struct {
 	// projection pass gets through (integration).
 	// +optional
 	RateLimit *RateLimitHold `json:"rateLimit,omitempty"`
+	// ForgeErrors records the finding's forge operations that keep failing,
+	// one entry per operation, each written by the component that owns the
+	// operation: the tracking issue and alert write-back (integration),
+	// fetching the repository (investigation, mirrored from the Repository)
+	// and pushing the fix or opening its pull request (remediation,
+	// mirrored from the Remediation). An entry is removed once its
+	// operation succeeds. While any has stalled the finding carries
+	// Stalled=True and keeps its phase until a human retry.
+	// +optional
+	// +listType=map
+	// +listMapKey=operation
+	// +kubebuilder:validation:MaxItems=8
+	ForgeErrors []ForgeError `json:"forgeErrors,omitempty"`
 	// Owners are the humans responsible for the finding (context).
 	// +optional
 	Owners []string `json:"owners,omitempty"`

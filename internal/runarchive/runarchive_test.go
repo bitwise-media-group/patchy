@@ -92,6 +92,44 @@ func TestArchiveObjects(t *testing.T) {
 	checkManifest(t, store, ref)
 }
 
+// TestChangesetReadsBack: the archived changeset is what a push retried
+// after the agent Job has gone pushes, so it must read back as it was.
+func TestChangesetReadsBack(t *testing.T) {
+	a := newArchiver(archivetest.New())
+	ref, err := a.Archive(t.Context(), testRun(), testOutput())
+	if err != nil {
+		t.Fatalf("Archive() error = %v", err)
+	}
+	cs, err := a.Changeset(t.Context(), ref)
+	if err != nil {
+		t.Fatalf("Changeset() error = %v", err)
+	}
+	want := testOutput().Events[0].Remediation.Changeset
+	if cs == nil || cs.BaseSHA != want.BaseSHA || len(cs.Upserts) != 1 || cs.Upserts[0].ContentB64 != "eA==" {
+		t.Errorf("Changeset() = %+v, want %+v", cs, want)
+	}
+	if cs, err := a.Changeset(t.Context(), &v1alpha1.ArchiveRef{Prefix: "audit/none"}); cs != nil || err != nil {
+		t.Errorf("Changeset() of a run with none = %v, %v, want nil, nil", cs, err)
+	}
+}
+
+// TestReportReadsBack: a push retried after the agent Job has gone opens its
+// pull request with the archived report, not status.report's truncated copy.
+func TestReportReadsBack(t *testing.T) {
+	a := newArchiver(archivetest.New())
+	ref, err := a.Archive(t.Context(), testRun(), testOutput())
+	if err != nil {
+		t.Fatalf("Archive() error = %v", err)
+	}
+	got, err := a.Report(t.Context(), ref)
+	if want := testOutput().Events[0].Remediation.ReportMarkdown; err != nil || got != want {
+		t.Errorf("Report() = %d bytes, %v; want the %d-byte report", len(got), err, len(want))
+	}
+	if got, err := a.Report(t.Context(), &v1alpha1.ArchiveRef{Prefix: "audit/none"}); got != "" || err != nil {
+		t.Errorf("Report() of a run with none = %q, %v, want empty, nil", got, err)
+	}
+}
+
 // checkTranscriptObject asserts the transcript is every turn, uncompacted.
 func checkTranscriptObject(t *testing.T, store *archivetest.Store, prefix string) {
 	t.Helper()

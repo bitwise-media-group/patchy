@@ -234,7 +234,9 @@ rules:
       verbs: [get, update, patch]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [repositories]
-      verbs: [create, get, list, watch]
+      # patch: the gate hands a human retry of a stalled fetch on to the
+      # Repository as its retry annotation.
+      verbs: [create, get, list, watch, patch]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [forges]
       verbs: [get, list, watch]
@@ -331,13 +333,14 @@ rules:
     - apiGroups: [""]
       resources: [secrets]
       verbs: [get]
-    # The agent transcript each run persists. It is a ConfigMap
-    # owner-referenced to the run, so the Finding's TTL cascade removes it.
-    # No list/watch, because it is only ever addressed by its own
-    # deterministic name.
+    # The agent transcript each run persists, and the collected fix kept
+    # until it is pushed (deleted once the run settles). Both are ConfigMaps
+    # owner-referenced to the run, so the Finding's TTL cascade removes them.
+    # No list/watch, because they are only ever addressed by their own
+    # deterministic names.
     - apiGroups: [""]
       resources: [configmaps]
-      verbs: [create, get, update]
+      verbs: [create, get, update, delete]
     - apiGroups: [coordination.k8s.io]
       resources: [leases]
       verbs: [get, create, update]

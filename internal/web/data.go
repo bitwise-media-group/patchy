@@ -95,6 +95,9 @@ type FindingSummary struct {
 	// pipeline gave up on it (internal/failure).
 	Failure     *Failure `json:"failure,omitempty"`
 	CompletedAt string   `json:"completedAt,omitempty"`
+	// Stalled is set while a forge operation waits for a human retry (the
+	// Stalled condition); the detail's forgeErrors say which and why.
+	Stalled bool `json:"stalled,omitempty"`
 	// UserActions are the verbs the requesting user may invoke; the client
 	// intersects them with the state machine. Absent means read-only.
 	UserActions []string `json:"userActions,omitempty"`
@@ -156,6 +159,10 @@ type Finding struct {
 	LastFailureReason string     `json:"lastFailureReason,omitempty"`
 	Failure           *Failure   `json:"failure,omitempty"`
 	CompletedAt       string     `json:"completedAt,omitempty"`
+	Stalled           bool       `json:"stalled,omitempty"`
+	// ForgeErrors are the forge operations that keep failing: retrying with
+	// backoff, or stalled until a human retry.
+	ForgeErrors []ForgeError `json:"forgeErrors,omitempty"`
 	// UserActions are the verbs the requesting user may invoke; the client
 	// intersects them with the state machine. Absent means read-only.
 	UserActions []string `json:"userActions,omitempty"`
@@ -241,6 +248,40 @@ type RateLimit struct {
 	Until     string `json:"until"`
 	Reason    string `json:"reason"`
 	Operation string `json:"operation,omitempty"`
+}
+
+// ForgeError is a forge operation that keeps failing (the api ForgeError):
+// what failed and why, what to fix, and whether patchy still retries it.
+type ForgeError struct {
+	Operation     string `json:"operation"`
+	Reason        string `json:"reason"`
+	Message       string `json:"message,omitempty"`
+	Hint          string `json:"hint,omitempty"`
+	Permanent     bool   `json:"permanent,omitempty"`
+	Attempts      int32  `json:"attempts"`
+	FirstFailedAt string `json:"firstFailedAt"`
+	LastFailedAt  string `json:"lastFailedAt"`
+	// RetryAt is when patchy tries again by itself; absent once stalled.
+	RetryAt string `json:"retryAt,omitempty"`
+	// StalledAt is when patchy stopped retrying; a retry resumes it.
+	StalledAt string `json:"stalledAt,omitempty"`
+}
+
+// wireForgeErrors converts the finding's forge errors; none stays absent.
+func wireForgeErrors(in []v1alpha1.ForgeError) []ForgeError {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]ForgeError, 0, len(in))
+	for _, e := range in {
+		out = append(out, ForgeError{
+			Operation: e.Operation, Reason: e.Reason, Message: e.Message, Hint: e.Hint,
+			Permanent: e.Permanent, Attempts: e.Attempts,
+			FirstFailedAt: stamp(e.FirstFailedAt), LastFailedAt: stamp(e.LastFailedAt),
+			RetryAt: stampPtr(e.RetryAt), StalledAt: stampPtr(e.StalledAt),
+		})
+	}
+	return out
 }
 
 // wireRateLimit converts a rate-limit hold; nil stays absent.
@@ -876,6 +917,7 @@ func projectFindingSummary(f *v1alpha1.Finding, verbs []string) FindingSummary {
 		LastFailureReason: st.LastFailureReason,
 		Failure:           wireFailure(f),
 		CompletedAt:       stampPtr(st.CompletedAt),
+		Stalled:           len(v1alpha1.StalledForgeErrors(f)) > 0,
 		UserActions:       verbs,
 	}
 }
@@ -908,6 +950,7 @@ func projectFinding(f *v1alpha1.Finding, verbs []string) Finding {
 		LastFailureReason: st.LastFailureReason,
 		Failure:           wireFailure(f),
 		CompletedAt:       stampPtr(st.CompletedAt),
+		Stalled:           len(v1alpha1.StalledForgeErrors(f)) > 0,
 		UserActions:       verbs,
 	}
 	for _, a := range spec.Alerts {
@@ -946,6 +989,7 @@ func projectFinding(f *v1alpha1.Finding, verbs []string) Finding {
 		out.PhaseTimes = append(out.PhaseTimes, PhaseTime{Phase: string(pt.Phase), At: stamp(pt.At)})
 	}
 	out.RateLimit = wireRateLimit(st.RateLimit)
+	out.ForgeErrors = wireForgeErrors(st.ForgeErrors)
 	if st.Tracking != nil {
 		out.Tracking = &Tracking{
 			IssueNumber: st.Tracking.IssueNumber,

@@ -271,13 +271,21 @@ func TestProjectRateLimitedRequeuesAtDeadline(t *testing.T) {
 	}
 }
 
-// TestProjectOtherErrorsStillFail checks only rate limits are absorbed.
-func TestProjectOtherErrorsStillFail(t *testing.T) {
+// TestProjectTemporaryErrorBacksOff checks a failure that is not a rate
+// limit is recorded on the finding and retried with backoff, not returned
+// to the work queue to spin forever.
+func TestProjectTemporaryErrorBacksOff(t *testing.T) {
 	tracker := newFakeTracker()
-	tracker.createErr = errors.New("boom")
-	r, _ := newProjector(t, tracker, testIntegration(), projectable(v1alpha1.PhaseOpened))
-	if _, err := r.Reconcile(t.Context(), ctrl.Request{Namespace: "patchy", Name: "finding-aa-1"}); err == nil {
-		t.Error("Reconcile() error = nil, want the create failure returned")
+	tracker.createErr = errors.New("dial tcp: connection refused")
+	r, c := newProjector(t, tracker, testIntegration(), projectable(v1alpha1.PhaseOpened))
+	res, err := r.Reconcile(t.Context(), ctrl.Request{Namespace: "patchy", Name: "finding-aa-1"})
+	if err != nil || res.RequeueAfter != 30*time.Second {
+		t.Fatalf("Reconcile() = %+v, %v; want a 30s backoff", res, err)
+	}
+	f := get(t, c, "finding-aa-1")
+	e := v1alpha1.ForgeErrorFor(f.Status.ForgeErrors, opOpenIssue)
+	if e == nil || e.Stalled() || e.Reason != v1alpha1.ForgeReasonUnavailable {
+		t.Errorf("forgeErrors = %+v, want a retrying Unavailable on opening the issue", f.Status.ForgeErrors)
 	}
 }
 

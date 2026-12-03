@@ -21,6 +21,7 @@ import (
 	"github.com/bitwise-media-group/patchy/internal/cli"
 	"github.com/bitwise-media-group/patchy/internal/controller/source"
 	"github.com/bitwise-media-group/patchy/internal/forge"
+	"github.com/bitwise-media-group/patchy/internal/forgeerr"
 	"github.com/bitwise-media-group/patchy/internal/kube"
 	"github.com/bitwise-media-group/patchy/internal/telemetry"
 	"github.com/bitwise-media-group/patchy/internal/version"
@@ -47,6 +48,7 @@ func newServeCmd(opts *cli.Options) *cobra.Command {
 	f.String("internal-upload-token-file", "",
 		"file holding the shared bearer token internal uploads must present (optional defense-in-depth)")
 	f.Int("max-workspace-bytes", 64<<20, "largest workspace bundle accepted on the internal endpoint")
+	f.Duration(forgeerr.WindowFlag, forgeerr.DefaultWindow, forgeerr.WindowUsage)
 	f.Duration("workspace-retention", 7*24*time.Hour,
 		"remove workspace bundles not accessed for this long (0 keeps forever)")
 	return cmd
@@ -135,6 +137,7 @@ func serve(ctx context.Context, opts *cli.Options) error {
 		Forges:           forges,
 		Artifacts:        store,
 		MaxArtifactBytes: int64(opts.Int("max-artifact-bytes")),
+		ForgeRetry:       forgeerr.Policy{Window: opts.Duration(forgeerr.WindowFlag)},
 		Log:              log,
 	}
 	if err := rc.SetupWithManager(mgr); err != nil {

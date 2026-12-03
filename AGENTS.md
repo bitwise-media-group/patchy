@@ -193,7 +193,16 @@ completions/        GENERATED shell completions. They are committed so the Homeb
   multi-namespace cache, health probes, and the logr to slog bridge. Secrets are never cached.
 - `forge`: shared forge logic. It finds the `Forge` CR that covers a repository URL (host, then orgs, then repo
   regexes; the most specific match wins) and mints scoped read and write tokens. source uses it to read and
-  remediation to write. `ghclient`, `ghpush` and `ghsecret` sit beneath it.
+  remediation to write. `ghclient`, `ghpush` and `ghsecret` sit beneath it. `forge.Classify` turns a forge error into a
+  forge-neutral failure (`ghclient.Classify` for GitHub).
+- `forgeerr`: the pure retry policy for failing forge requests. Consecutive failures of one operation become a
+  `v1alpha1.ForgeError` (backoff 30s to 10m, then a stall when the retry window closes, or at once for a permanent
+  failure) with a hint for the operator. The source, integration and remediation controllers record it (Repository,
+  Finding `forgeErrors`, Remediation), and a Finding `spec.retry` made after the stall resumes only that step. Rate
+  limits are not forge errors (`ghclient.LimitOf`).
+- `failure`: why a Failed or HandedOff finding stopped (stage, run, attempt, outcome code, message), derived from the
+  phase log so an earlier attempt's `lastFailureReason` never shows as the current reason. The status page and the
+  tracking issue's failure notice read it.
 - `schedule`, `priority`, `stats`: pure logic. Slot picking with aging so nothing starves, the 0–100 scheduling score,
   and rollup delta arithmetic with OTel taps.
 - `labels`: the small set of human-facing labels the issue projection writes. It is one-way: labels are never parsed

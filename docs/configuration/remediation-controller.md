@@ -30,6 +30,7 @@ The [shared flags](index.md#shared-flags), plus:
 | `--finding-ttl`                    | `PATCHY_FINDING_TTL`                    | `336h` (14 days) | How long completed findings are kept before deletion; `0` keeps them forever                                     |
 | `--github-write-interval`          | `PATCHY_GITHUB_WRITE_INTERVAL`          | `1s`             | Least time between two GitHub requests that create content from one App installation or token; `0s` turns it off |
 | `--github-writes-per-hour`         | `PATCHY_GITHUB_WRITES_PER_HOUR`         | `450`            | Most GitHub requests that create content from one App installation or token in any hour; `0` turns it off        |
+| `--forge-retry-window`             | `PATCHY_FORGE_RETRY_WINDOW`             | `1h`             | How long a push or pull request failing for a temporary reason is retried before it waits for a human retry      |
 
 The two GitHub write settings pace the branch push and the pull request the same way the integration-controller paces
 its issue writes; see [GitHub rate limits](integration-controller.md#github-rate-limits). When a push or pull request
@@ -40,9 +41,21 @@ that time, and the hold is cleared once the run's outcome is recorded.
 The run's cost, report, transcript and archive links (the patch among them) are written to the Remediation as soon as
 the finished Job is collected, before the push and the pull request. So the status page's Remediation tab shows them
 while the pull request is still to open, marked "Opening pull request", with the hold's retry time when a rate limit
-holds it. The run only settles, and the rollups only count it, once its outcome is recorded. The result is read from the
-finished Job, so a block that outlasts `--job-ttl` (default `1h`; GitHub's blocks last up to an hour) fails the run as
-`aborted`. Raise `--job-ttl` a little if that matters to you.
+holds it. The run only settles, and the rollups only count it, once its outcome is recorded.
+
+A collected run no longer holds one of the `--max-concurrent-remediations` slots: the agent has finished, and only the
+push and the pull request remain. Its change is kept in a ConfigMap owned by the Remediation (`<remediation>-publish`,
+deleted once the run settles), or read back from the run archive when it is too large for one, so the push no longer
+depends on the agent Job outliving `--job-ttl`. The archive also supplies the full report for the pull request body.
+Without a run archive, a change too large for the ConfigMap (about 900 KiB compressed) is read from the agent Job while
+it exists. Once the Job has gone, a retry fails the run, and the next attempt runs the agent again.
+
+When the push or the pull request fails for any reason other than a rate limit, the Remediation's `status.forgeError`
+and the Finding's `status.forgeErrors` record GitHub's error, its classification and what to fix. A temporary failure (a
+5xx, a timeout) is retried with backoff for `--forge-retry-window`. A permanent one (a ruleset that blocks `patchy/*`
+branches, a missing App permission, an archived repository) stops at once. Either way the finding stays `Remediating`
+with `Stalled=True` until someone fixes the cause and retries it. The retry pushes the change the agent already made,
+reusing its commit, and never runs the agent again. See [Forge errors](../operate/forge-errors.md).
 
 The four weights combine the investigation's ratings into the 0–100 scheduling priority the queue sorts on. By default
 the split is severity 30%, exploitability 30%, likelihood 20% and impact 20%.

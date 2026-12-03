@@ -44,6 +44,12 @@ data:
     # each limit off.
     PATCHY_GITHUB_WRITE_INTERVAL: 1s
     PATCHY_GITHUB_WRITES_PER_HOUR: "450"
+    # How long a forge request failing for a temporary reason (a 5xx, a
+    # timeout) is retried, with backoff, before it waits for a human retry;
+    # a permanent failure (a ruleset, a missing permission, an archived
+    # repository) waits at once. Read by the integration, source and
+    # remediation controllers.
+    PATCHY_FORGE_RETRY_WINDOW: 1h
     # The in-cluster repository-access endpoint (POST
     # /internal/v1/repository-access) the status server's "My repositories"
     # page calls, and the GitHub-user endpoints (/internal/v1/github-user/*)

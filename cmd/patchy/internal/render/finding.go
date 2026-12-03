@@ -34,6 +34,7 @@ func FindingDetail(d *printer.Doc, f *v1alpha1.Finding, now time.Time, spend str
 		d.Field("Suspended", "yes")
 	}
 	d.Field("Failure", f.Status.LastFailureReason)
+	FindingForgeErrors(d, f, now)
 
 	d.Section("Actions available").
 		Field("Now", strings.Join(action.Available(f, now), ", "))
@@ -115,6 +116,24 @@ func FindingTracking(d *printer.Doc, f *v1alpha1.Finding, now time.Time) {
 		d.Fieldf("Pull request", "#%d %s", pr.Number, pr.URL).
 			Field("State", pr.State).
 			Field("Merged", Timestamp(pr.MergedAt, now))
+	}
+}
+
+// FindingForgeErrors renders the forge operations that keep failing: what
+// failed and why, what to fix, and whether patchy retries by itself or waits
+// for `patchy retry finding`.
+func FindingForgeErrors(d *printer.Doc, f *v1alpha1.Finding, now time.Time) {
+	for _, e := range f.Status.ForgeErrors {
+		state := "stalled: fix the cause, then `patchy retry finding " + f.Name + "`"
+		if !e.Stalled() {
+			state = "retrying " + Timestamp(e.RetryAt, now)
+		}
+		d.Section("Forge error: could not "+e.Operation).
+			Field("Reason", e.Reason).
+			Field("Message", e.Message).
+			Field("Fix", e.Hint).
+			Fieldf("Attempts", "%d since %s", e.Attempts, Timestamp(&e.FirstFailedAt, now)).
+			Field("State", state)
 	}
 }
 

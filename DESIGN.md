@@ -141,6 +141,12 @@ first pinning any repository the human named, and returns it to `Enhanced` for t
 may also mark a finding **expedited** (`spec.expedite`): the
 investigation gate skips the accumulation window and minimum age, and both schedulers rank its runs ahead of all
 non-expedited work. Accumulation is a condition, not a phase — alerts fold in concurrently with enhancement.
+A forge request that keeps failing (fetching the repository, the tracking issue or alert write-back, the push or
+the pull request) is not a phase either: the finding keeps its phase and records the classified error in
+`status.forgeErrors`. A temporary failure is retried with backoff until a retry window closes; a permanent one (a
+ruleset, a missing permission, an archived repository) stops at once. From then on it is `Stalled` and waits for a
+human retry (`spec.retry`), which resumes only the stopped step — a stalled push pushes the change the agent already
+made, and never runs the agent again.
 Each edge has exactly one writer component; the transition table lives in `api/v1alpha1/transitions.go` and is
 enforced by `SetPhase`.
 

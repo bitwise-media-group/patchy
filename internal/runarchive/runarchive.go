@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -203,6 +204,63 @@ func (a *Archiver) RecordPush(ctx context.Context, ref *v1alpha1.ArchiveRef, p P
 		return fmt.Errorf("runarchive: push record: %w", err)
 	}
 	return a.Store.Put(ctx, archive.Join(ref.Prefix, v1alpha1.ArchiveObjectPush), body, contentJSON)
+}
+
+// Changeset reads back an archived remediation's changeset: what a push
+// retried after the agent Job has gone pushes. nil when the run archived
+// none.
+func (a *Archiver) Changeset(ctx context.Context, ref *v1alpha1.ArchiveRef) (*envelope.Changeset, error) {
+	rc, err := a.open(ctx, ref, v1alpha1.ArchiveObjectChangeset)
+	if rc == nil || err != nil {
+		return nil, err
+	}
+	defer func() { _ = rc.Close() }()
+	zr, err := gzip.NewReader(rc)
+	if err != nil {
+		return nil, fmt.Errorf("runarchive: read changeset: %w", err)
+	}
+	defer func() { _ = zr.Close() }()
+	var cs envelope.Changeset
+	if err := json.NewDecoder(zr).Decode(&cs); err != nil {
+		return nil, fmt.Errorf("runarchive: read changeset: %w", err)
+	}
+	return &cs, nil
+}
+
+// Report reads back an archived run's full raw report, frontmatter
+// included: the pull request body a push retried after the agent Job has
+// gone opens with, where status.report holds only a truncated copy. Empty
+// when the run archived none.
+func (a *Archiver) Report(ctx context.Context, ref *v1alpha1.ArchiveRef) (string, error) {
+	rc, err := a.open(ctx, ref, v1alpha1.ArchiveObjectReport)
+	if rc == nil || err != nil {
+		return "", err
+	}
+	defer func() { _ = rc.Close() }()
+	b, err := io.ReadAll(rc)
+	if err != nil {
+		return "", fmt.Errorf("runarchive: read %s: %w", v1alpha1.ArchiveObjectReport, err)
+	}
+	return string(b), nil
+}
+
+// open opens one of an archived run's objects, or returns nil when the run
+// archived no such object.
+func (a *Archiver) open(ctx context.Context, ref *v1alpha1.ArchiveRef, name string) (io.ReadCloser, error) {
+	if ref == nil {
+		return nil, nil
+	}
+	if _, ok := ref.Object(name); !ok {
+		return nil, nil
+	}
+	rc, err := a.Store.Get(ctx, archive.Join(ref.Prefix, name))
+	if err != nil {
+		if errors.Is(err, archive.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("runarchive: read %s: %w", name, err)
+	}
+	return rc, nil
 }
 
 // objects builds every object but the manifest, plus the manifest skeleton.

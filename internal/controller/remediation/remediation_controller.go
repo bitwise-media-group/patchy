@@ -21,12 +21,17 @@ import (
 	"k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/internal/agentresult"
 	"github.com/bitwise-media-group/patchy/internal/envelope"
+	"github.com/bitwise-media-group/patchy/internal/forge"
+	"github.com/bitwise-media-group/patchy/internal/forgeerr"
 	"github.com/bitwise-media-group/patchy/internal/ghclient"
 	"github.com/bitwise-media-group/patchy/internal/jobs"
 	"github.com/bitwise-media-group/patchy/internal/report"
@@ -51,8 +56,10 @@ type CRRunner interface {
 // internal/forge + internal/ghpush; tests substitute a fake.
 type ForgeWriter interface {
 	// Push replays the changeset as branch on the repository, returning the
-	// pushed commit's SHA.
-	Push(ctx context.Context, namespace, repoURL, branch string, cs *envelope.Changeset) (string, error)
+	// pushed commit's SHA. commit, when set, is the commit an earlier
+	// attempt created, reused if the forge still has it. A failure after
+	// the commit exists is a *ghclient.PushError carrying it.
+	Push(ctx context.Context, namespace, repoURL, branch string, cs *envelope.Changeset, commit string) (string, error)
 	// EnsurePR opens (or finds, idempotently by head branch) the pull
 	// request for branch.
 	EnsurePR(ctx context.Context, namespace, repoURL, branch, title, body string) (number int64, url string, err error)
@@ -63,6 +70,13 @@ type ForgeWriter interface {
 // success, retry or exhaustion on failure.
 type RemediationReconciler struct {
 	client.Client
+	// APIReader reads past the informer cache (the manager's
+	// GetAPIReader), for the stash ConfigMap the controller has no
+	// list/watch on; nil falls back to the Client (tests).
+	APIReader client.Reader
+	// ForgeRetry decides how long a failing push or pull request is
+	// retried before it waits for a human retry.
+	ForgeRetry forgeerr.Policy
 	// Runner creates and observes agent Jobs.
 	Runner CRRunner
 	// Forge performs the branch push and PR creation.
@@ -111,7 +125,13 @@ func (r *RemediationReconciler) schedule(ctx context.Context) (ctrl.Result, erro
 		rem := &list.Items[i]
 		switch rem.Status.Phase {
 		case v1alpha1.RunRunning:
-			running++
+			// A collected run (its stage recorded) has finished its agent;
+			// only the push and the pull request remain, which may wait an
+			// hour on a rate limit or indefinitely on a human retry. The
+			// slots bound agent runs, so it no longer holds one.
+			if rem.Status.Stage == nil {
+				running++
+			}
 		case v1alpha1.RunPending, "":
 			if !rem.DeletionTimestamp.IsZero() {
 				continue
@@ -285,6 +305,13 @@ func (r *RemediationReconciler) launch(ctx context.Context, rem *v1alpha1.Remedi
 
 // collect applies the result once the Job finishes.
 func (r *RemediationReconciler) collect(ctx context.Context, rem *v1alpha1.Remediation) (ctrl.Result, error) {
+	if rem.Status.Stage != nil {
+		// Collected on an earlier pass: the agent's work is recorded and
+		// stashed, and only the forge writes remain. The Job is not
+		// consulted again, so its TTL cannot turn a waiting push into
+		// "agent job vanished".
+		return r.publish(ctx, rem, nil)
+	}
 	st, err := r.Runner.Status(ctx, rem.Status.JobRef.Name)
 	if err != nil {
 		if kerrors.IsNotFound(err) {
@@ -337,25 +364,269 @@ func (r *RemediationReconciler) collect(ctx context.Context, rem *v1alpha1.Remed
 	case !result.Success:
 		return ctrl.Result{}, r.handOff(ctx, rem, result, transcript)
 	default:
+		in := &publishInput{ReportMarkdown: result.ReportMarkdown, Changeset: result.Changeset}
+		// Keep the change before recording the run as collected: from then
+		// on the Job is never read again, and a push that waits for a human
+		// retry must not need the agent to run again.
+		if err := r.stash(ctx, rem, in); err != nil {
+			return ctrl.Result{}, err
+		}
 		// The run's cost, report and transcript are known now. Recording
 		// them before the forge writes lets the status page show them while
 		// the push or the pull request is still to happen, which can take an
-		// hour when GitHub rate limits the installation.
+		// hour when GitHub rate limits the installation. It also frees the
+		// run's scheduler slot.
 		if err := r.recordResult(ctx, rem, result, transcript); err != nil {
 			return ctrl.Result{}, err
 		}
-		err := r.succeed(ctx, rem, result, transcript)
-		if limit, limited := ghclient.LimitOf(err, time.Now()); limited {
-			// The push or the PR waits for the limit to lift, then retries
-			// the whole collect, which is safe to repeat. Requeuing at the
-			// deadline, not on the work queue's backoff, means it neither
-			// spins while the limit holds nor idles long after it lifts.
-			after, _ := ghclient.RequeueAfter(err, time.Now())
-			r.rateLimited(ctx, rem, err, limit, after)
-			return ctrl.Result{RequeueAfter: after}, nil
+		return r.publish(ctx, rem, in)
+	}
+}
+
+// publish performs a collected run's forge writes (push, then pull
+// request) and settles the run. in is the publish input when the caller
+// holds it; nil loads it (stash, archive, Job).
+//
+// A failure is classified. A rate limit requeues at its deadline. Any other
+// forge error is recorded on the Remediation and its Finding and retried
+// with backoff; a permanent one, or a temporary one past the retry window,
+// stalls the run until a human retries the Finding. Then only the forge
+// writes run again, reusing the commit when the forge still has it.
+func (r *RemediationReconciler) publish(
+	ctx context.Context, rem *v1alpha1.Remediation, in *publishInput,
+) (ctrl.Result, error) {
+	var fnd v1alpha1.Finding
+	fndKey := types.NamespacedName{Namespace: rem.Namespace, Name: rem.Spec.FindingRef.Name}
+	if err := r.Get(ctx, fndKey, &fnd); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	if fnd.Status.Phase != v1alpha1.PhaseRemediating {
+		// A human handed the finding off (closed its tracking issue) while
+		// the fix waited to be pushed. Nothing will push it now.
+		return ctrl.Result{}, r.abandon(ctx, rem, fmt.Sprintf(
+			"the finding moved to %s before the fix was pushed", fnd.Status.Phase))
+	}
+	now := r.now()
+	if fe := rem.Status.ForgeError; fe != nil {
+		switch {
+		case fe.Stalled() && !v1alpha1.ForgeRetryRequested(&fnd, fe):
+			// Waiting for a human. Keep the Finding's mirror in step (an
+			// earlier pass may have failed to write it).
+			return ctrl.Result{}, r.mirrorForgeError(ctx, rem, fe)
+		case fe.Stalled():
+			r.log().LogAttrs(ctx, slog.LevelInfo, "retrying stalled remediation forge write",
+				slog.String("remediation", rem.Name), slog.String("operation", fe.Operation),
+				slog.String("by", fnd.Spec.Retry.By))
+		default:
+			if wait, ok := forgeerr.Wait(fe, now); ok {
+				return ctrl.Result{RequeueAfter: wait}, nil
+			}
 		}
+	}
+	if in == nil {
+		var err error
+		if in, err = r.loadPublishInput(ctx, rem); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	if in == nil || in.Changeset == nil || fnd.Spec.Repository == nil {
+		detail := "success without changeset or repository"
+		if in == nil {
+			detail = "the fix's change is no longer available to push; another attempt will run the agent again"
+		}
+		return ctrl.Result{}, r.failCollected(ctx, rem, "aborted", detail)
+	}
+
+	err := r.succeed(ctx, rem, &fnd, in)
+	if err == nil {
+		return ctrl.Result{}, nil
+	}
+	if limit, limited := ghclient.LimitOf(err, time.Now()); limited {
+		// The push or the PR waits for the limit to lift, then retries,
+		// which is safe to repeat. Requeuing at the deadline, not on the
+		// work queue's backoff, means it neither spins while the limit
+		// holds nor idles long after it lifts. A rate limit is a known
+		// wait, so it spends none of the forge retry window.
+		after, _ := ghclient.RequeueAfter(err, time.Now())
+		r.rateLimited(ctx, rem, err, limit, after)
+		return ctrl.Result{RequeueAfter: after}, nil
+	}
+	if step, ok := errors.AsType[*forgeStepError](err); ok {
+		return r.forgeFailed(ctx, rem, step, now)
+	}
+	return ctrl.Result{}, err
+}
+
+// forgeFailed records a failed push or pull request on the Remediation and
+// its Finding, and decides what happens next: a retry after backoff, or a
+// stall that waits for a human retry.
+func (r *RemediationReconciler) forgeFailed(
+	ctx context.Context, rem *v1alpha1.Remediation, step *forgeStepError, now time.Time,
+) (ctrl.Result, error) {
+	failure := forge.Classify(step.err)
+	next := r.ForgeRetry.Record(rem.Status.ForgeError, step.op, failure, now)
+	commit := step.commit
+	if pe, ok := errors.AsType[*ghclient.PushError](step.err); ok {
+		commit = pe.Commit
+	}
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var cur v1alpha1.Remediation
+		if err := r.Get(ctx, client.ObjectKeyFromObject(rem), &cur); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		if cur.Status.Phase != v1alpha1.RunRunning {
+			return nil
+		}
+		cur.Status.ForgeError = &next
+		cur.Status.RateLimit = nil
+		if commit != "" {
+			cur.Status.Commit = commit
+		}
+		if err := r.Status().Update(ctx, &cur); err != nil {
+			return err
+		}
+		rem.Status = cur.Status
+		return nil
+	})
+	if err != nil {
 		return ctrl.Result{}, err
 	}
+	if err := r.mirrorForgeError(ctx, rem, &next); err != nil {
+		return ctrl.Result{}, err
+	}
+
+	attrs := make([]slog.Attr, 0, 6)
+	attrs = append(attrs,
+		slog.String("remediation", rem.Name), slog.String("operation", step.op),
+		slog.String("reason", next.Reason), slog.Int("attempts", int(next.Attempts)),
+		slog.String("error", step.Error()))
+	if next.Stalled() {
+		r.log().LogAttrs(ctx, slog.LevelWarn, "remediation forge write stalled; waiting for a retry", attrs...)
+		if r.Events != nil {
+			r.Events.Eventf(rem, nil, corev1.EventTypeWarning, v1alpha1.ReasonForgeError, "ForgeWrite",
+				"could not %s (%s), waiting for a retry: %s %s", step.op, next.Reason, next.Message, next.Hint)
+		}
+		return ctrl.Result{}, nil
+	}
+	after := next.RetryAt.Sub(now)
+	r.log().LogAttrs(ctx, slog.LevelInfo, "remediation forge write failed; will retry",
+		append(attrs, slog.Duration("retry_after", after))...)
+	if r.Events != nil {
+		r.Events.Eventf(rem, nil, corev1.EventTypeWarning, v1alpha1.ReasonForgeError, "ForgeWrite",
+			"could not %s (%s), retrying at %s: %s", step.op, next.Reason,
+			next.RetryAt.UTC().Format(time.RFC3339), next.Message)
+	}
+	return ctrl.Result{RequeueAfter: after}, nil
+}
+
+// remediationOps are the Finding forgeErrors entries this controller owns.
+var remediationOps = []string{opPush, opPullRequest}
+
+// mirrorForgeError copies the run's forge error onto its Finding (the only
+// place the status page, the CLI and the tracking issue read it from),
+// replacing whichever remediation operation was recorded before.
+func (r *RemediationReconciler) mirrorForgeError(
+	ctx context.Context, rem *v1alpha1.Remediation, fe *v1alpha1.ForgeError,
+) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var cur v1alpha1.Finding
+		key := types.NamespacedName{Namespace: rem.Namespace, Name: rem.Spec.FindingRef.Name}
+		if err := r.Get(ctx, key, &cur); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		have := v1alpha1.ForgeErrorFor(cur.Status.ForgeErrors, fe.Operation)
+		if have != nil && have.Attempts == fe.Attempts && have.Stalled() == fe.Stalled() && have.Reason == fe.Reason {
+			return nil // unchanged; a write would only requeue the finding
+		}
+		clearRemediationForgeErrors(&cur)
+		v1alpha1.SetForgeError(&cur.Status.ForgeErrors, *fe)
+		v1alpha1.SyncStalledCondition(&cur)
+		return r.Status().Update(ctx, &cur)
+	})
+}
+
+// clearRemediationForgeErrors drops the remediation's forge errors from a
+// Finding, reporting whether there were any. The caller syncs Stalled.
+func clearRemediationForgeErrors(f *v1alpha1.Finding) bool {
+	removed := false
+	for _, op := range remediationOps {
+		if v1alpha1.RemoveForgeError(&f.Status.ForgeErrors, op) {
+			removed = true
+		}
+	}
+	return removed
+}
+
+// abandon settles a collected run whose finding has left Remediating: the
+// run fails, and its forge errors leave the Finding. The finding's phase is
+// someone else's now and is not touched.
+func (r *RemediationReconciler) abandon(ctx context.Context, rem *v1alpha1.Remediation, detail string) error {
+	if err := r.settleCollected(ctx, rem, v1alpha1.RunFailed, "aborted", detail, nil); err != nil {
+		return err
+	}
+	r.dropStash(ctx, rem)
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var cur v1alpha1.Finding
+		key := types.NamespacedName{Namespace: rem.Namespace, Name: rem.Spec.FindingRef.Name}
+		if err := r.Get(ctx, key, &cur); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		if !clearRemediationForgeErrors(&cur) {
+			return nil
+		}
+		v1alpha1.SyncStalledCondition(&cur)
+		return r.Status().Update(ctx, &cur)
+	})
+}
+
+// failCollected fails a collected run (one whose stage is recorded) and
+// retries or exhausts its finding, keeping the recorded accounting.
+func (r *RemediationReconciler) failCollected(
+	ctx context.Context, rem *v1alpha1.Remediation, outcome, detail string,
+) error {
+	if err := r.settleCollected(ctx, rem, v1alpha1.RunFailed, outcome, detail, nil); err != nil {
+		return err
+	}
+	r.dropStash(ctx, rem)
+	result := &envelope.Remediation{Outcome: envelope.Outcome(outcome), Detail: detail}
+	return r.finishFinding(ctx, rem, result, r.failTarget(rem, outcome), outcome+": "+detail)
+}
+
+// settleCollected moves a collected run to its final phase. The stage
+// recorded at collection stays, with the outcome and detail stamped on it,
+// so the accounting the rollups count is the agent's own.
+func (r *RemediationReconciler) settleCollected(
+	ctx context.Context, rem *v1alpha1.Remediation, phase v1alpha1.RunPhase, outcome, detail string,
+	extra func(*v1alpha1.Remediation),
+) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var cur v1alpha1.Remediation
+		if err := r.Get(ctx, client.ObjectKeyFromObject(rem), &cur); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		if cur.Status.Phase != v1alpha1.RunRunning {
+			return nil
+		}
+		cur.Status.Phase = phase
+		cur.Status.RateLimit = nil
+		cur.Status.ForgeError = nil
+		if cur.Status.Stage == nil {
+			cur.Status.Stage = &v1alpha1.StageResult{}
+		}
+		cur.Status.Stage.Outcome = outcome
+		cur.Status.Stage.Detail = agentresult.TruncateDetail(detail)
+		if extra != nil {
+			extra(&cur)
+		}
+		meta.SetStatusCondition(&cur.Status.Conditions, metav1.Condition{
+			Type:               v1alpha1.ConditionComplete,
+			Status:             metav1.ConditionTrue,
+			Reason:             nonEmptyReason(outcome),
+			Message:            agentresult.TruncateDetail(detail),
+			ObservedGeneration: cur.Generation,
+		})
+		return r.Status().Update(ctx, &cur)
+	})
 }
 
 // recordResult writes the collected run's accounting, report and transcript
@@ -383,7 +654,11 @@ func (r *RemediationReconciler) recordResult(
 		transcript.Apply(cur.Status.Stage, &cur.Status.Conditions, cur.Generation)
 		cur.Status.Report = agentresult.TruncateReport(result.ReportMarkdown)
 		cur.Status.Confidence = agentresult.FormatConfidence(result.Confidence)
-		return r.Status().Update(ctx, &cur)
+		if err := r.Status().Update(ctx, &cur); err != nil {
+			return err
+		}
+		rem.Status = cur.Status
+		return nil
 	})
 }
 
@@ -395,8 +670,11 @@ const (
 
 // forgeStepError tags a succeed error with the forge write it came from.
 type forgeStepError struct {
-	op  string
-	err error
+	op string
+	// commit is the pushed commit, when the push got through and the pull
+	// request did not.
+	commit string
+	err    error
 }
 
 func (e *forgeStepError) Error() string { return e.err.Error() }
@@ -489,21 +767,13 @@ func transcriptLabels(rem *v1alpha1.Remediation) map[string]string {
 }
 
 // succeed pushes the changeset, opens the PR, and moves the finding to
-// InReview (Remediating→InReview). The changeset never touches any CR.
+// InReview (Remediating→InReview). The changeset never touches any CR. A
+// forge failure comes back as a *forgeStepError naming the write.
 func (r *RemediationReconciler) succeed(
-	ctx context.Context, rem *v1alpha1.Remediation, result *envelope.Remediation,
-	transcript *runarchive.Record,
+	ctx context.Context, rem *v1alpha1.Remediation, fnd *v1alpha1.Finding, in *publishInput,
 ) error {
-	var fnd v1alpha1.Finding
-	fndKey := types.NamespacedName{Namespace: rem.Namespace, Name: rem.Spec.FindingRef.Name}
-	if err := r.Get(ctx, fndKey, &fnd); err != nil {
-		return client.IgnoreNotFound(err)
-	}
-	if fnd.Spec.Repository == nil || result.Changeset == nil {
-		return r.fail(ctx, rem, "aborted", "success without changeset or repository", &result.Stage, transcript)
-	}
 	branch := "patchy/" + fnd.Name
-	commit, err := r.Forge.Push(ctx, rem.Namespace, fnd.Spec.Repository.URL, branch, result.Changeset)
+	commit, err := r.Forge.Push(ctx, rem.Namespace, fnd.Spec.Repository.URL, branch, in.Changeset, rem.Status.Commit)
 	if err != nil {
 		return &forgeStepError{op: opPush, err: fmt.Errorf("push remediation branch: %w", err)}
 	}
@@ -514,44 +784,51 @@ func (r *RemediationReconciler) succeed(
 	}
 	// The stored report carries its machine frontmatter; the PR body is
 	// presentation, so render the markdown body only.
-	reportBody := report.StripFrontmatter(result.ReportMarkdown)
+	reportBody := report.StripFrontmatter(in.ReportMarkdown)
 	body, err := templates.PRBody(issueNumber, reportBody, fnd.IsSecret())
 	if err != nil {
 		body = reportBody
 	}
 	number, url, err := r.Forge.EnsurePR(ctx, rem.Namespace, fnd.Spec.Repository.URL, branch,
-		templates.FindingIssueTitle(&fnd), body)
+		templates.FindingIssueTitle(fnd), body)
 	if err != nil {
-		return &forgeStepError{op: opPullRequest, err: fmt.Errorf("open remediation PR: %w", err)}
+		return &forgeStepError{op: opPullRequest, commit: commit, err: fmt.Errorf("open remediation PR: %w", err)}
 	}
 	// Link the archive to what it became. Best-effort: the PR is open, and
 	// the archive already holds the change itself.
-	push := runarchive.Push{Branch: branch, Commit: commit}
-	push.PullRequest.Number, push.PullRequest.URL = number, url
-	r.collector().RecordPush(ctx, transcript.Archive, push)
+	if rem.Status.Stage != nil {
+		push := runarchive.Push{Branch: branch, Commit: commit}
+		push.PullRequest.Number, push.PullRequest.URL = number, url
+		r.collector().RecordPush(ctx, rem.Status.Stage.Archive, push)
+	}
 
-	if err := r.stampChild(ctx, rem, result, v1alpha1.RunComplete, transcript, func(cur *v1alpha1.Remediation) {
-		cur.Status.Success = true
-		cur.Status.Branch = branch
-		cur.Status.PushedCommit = commit
-		cur.Status.Confidence = agentresult.FormatConfidence(result.Confidence)
-		cur.Status.PullRequest = &v1alpha1.PullRequestRef{Number: number, URL: url}
-	}); err != nil {
+	if err := r.settleCollected(ctx, rem, v1alpha1.RunComplete, string(envelope.OutcomeOK), "",
+		func(cur *v1alpha1.Remediation) {
+			cur.Status.Success = true
+			cur.Status.Branch = branch
+			cur.Status.Commit = commit
+			cur.Status.PushedCommit = commit
+			cur.Status.PullRequest = &v1alpha1.PullRequestRef{Number: number, URL: url}
+		}); err != nil {
 		return err
 	}
+	r.dropStash(ctx, rem)
 
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		var cur v1alpha1.Finding
-		if err := r.Get(ctx, fndKey, &cur); err != nil {
+		if err := r.Get(ctx, client.ObjectKeyFromObject(fnd), &cur); err != nil {
 			return client.IgnoreNotFound(err)
 		}
 		cur.Status.Remediation = &v1alpha1.RemediationSummary{
 			Name: rem.Name, Attempt: rem.Spec.Attempt,
-			Outcome: string(result.Outcome), Success: true, Branch: branch,
+			Outcome: string(envelope.OutcomeOK), Success: true, Branch: branch,
 			CompletedAt: timePtr(r.now()),
 		}
 		cur.Status.PullRequest = &v1alpha1.PullRequestStatus{Number: number, URL: url, State: "open"}
 		cur.Status.ActiveRun = nil
+		if clearRemediationForgeErrors(&cur) {
+			v1alpha1.SyncStalledCondition(&cur)
+		}
 		if cur.Status.Phase == v1alpha1.PhaseRemediating {
 			if err := v1alpha1.SetPhase(&cur, v1alpha1.PhaseInReview, r.now()); err != nil {
 				return err
@@ -598,17 +875,22 @@ func (r *RemediationReconciler) fail(
 	if err := r.stampChild(ctx, rem, result, v1alpha1.RunFailed, transcript, nil); err != nil {
 		return err
 	}
+	return r.finishFinding(ctx, rem, result, r.failTarget(rem, outcome), outcome+": "+detail)
+}
+
+// failTarget is where a failed run sends its finding: back to Queued for
+// another attempt, or to Failed once attempts run out.
+func (r *RemediationReconciler) failTarget(rem *v1alpha1.Remediation, outcome string) v1alpha1.Phase {
 	maxAttempts := r.MaxAttempts
 	if maxAttempts <= 0 {
 		maxAttempts = 2
 	}
-	to := v1alpha1.PhaseQueued
 	// An archive outage is not something another attempt fixes: stop at
 	// Failed for a human retry rather than spending attempts on it.
 	if rem.Spec.Attempt >= maxAttempts || outcome == runarchive.OutcomeArchiveFailed {
-		to = v1alpha1.PhaseFailed
+		return v1alpha1.PhaseFailed
 	}
-	return r.finishFinding(ctx, rem, result, to, outcome+": "+detail)
+	return v1alpha1.PhaseQueued
 }
 
 // finishFinding applies the post-run phase and summary to the finding.
@@ -632,6 +914,9 @@ func (r *RemediationReconciler) finishFinding(
 		}
 		cur.Status.ActiveRun = nil
 		cur.Status.LastFailureReason = agentresult.TruncateDetail(reason)
+		if clearRemediationForgeErrors(&cur) {
+			v1alpha1.SyncStalledCondition(&cur)
+		}
 		if err := v1alpha1.SetPhase(&cur, to, r.now()); err != nil {
 			return err
 		}
@@ -651,6 +936,7 @@ func (r *RemediationReconciler) stampChild(
 		}
 		cur.Status.Phase = phase
 		cur.Status.RateLimit = nil
+		cur.Status.ForgeError = nil
 		cur.Status.Stage = agentresult.FromStage(&result.Stage)
 		transcript.Apply(cur.Status.Stage, &cur.Status.Conditions, cur.Generation)
 		cur.Status.Report = agentresult.TruncateReport(result.ReportMarkdown)
@@ -716,9 +1002,31 @@ func (r *RemediationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			{Namespace: obj.GetNamespace(), Name: remSchedulerRequest},
 		}
 	})
+	// A finding's spec.retry resumes its stalled push or pull request, and
+	// a finding leaving Remediating (a human handed it off) settles a run
+	// still waiting to push. Both reach the active run; every other
+	// Finding update is ignored.
+	mapFinding := handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []ctrl.Request {
+		fnd, ok := obj.(*v1alpha1.Finding)
+		if !ok || fnd.Status.ActiveRun == nil || fnd.Status.ActiveRun.Kind != v1alpha1.RunKindRemediation {
+			return nil
+		}
+		return []ctrl.Request{{Namespace: fnd.Namespace, Name: fnd.Status.ActiveRun.Name}}
+	})
+	findingChanged := predicate.Funcs{
+		CreateFunc:  func(event.CreateEvent) bool { return false },
+		DeleteFunc:  func(event.DeleteEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			oldF, ok1 := e.ObjectOld.(*v1alpha1.Finding)
+			newF, ok2 := e.ObjectNew.(*v1alpha1.Finding)
+			return ok1 && ok2 && (oldF.Generation != newF.Generation || oldF.Status.Phase != newF.Status.Phase)
+		},
+	}
 	return ctrl.NewControllerManagedBy(mgr).
 		Watches(&v1alpha1.Remediation{}, mapSelf).
 		Watches(&batchv1.Job{}, mapJob).
+		Watches(&v1alpha1.Finding{}, mapFinding, builder.WithPredicates(findingChanged)).
 		Named("remediation-run").
 		Complete(r)
 }
@@ -735,6 +1043,13 @@ func nonEmptyReason(s string) string {
 func timePtr(t time.Time) *metav1.Time {
 	mt := metav1.NewTime(t)
 	return &mt
+}
+
+func (r *RemediationReconciler) log() *slog.Logger {
+	if r.Log == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return r.Log
 }
 
 func (r *RemediationReconciler) now() time.Time {

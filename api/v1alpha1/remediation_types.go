@@ -65,6 +65,8 @@ type RemediationStatus struct {
 	// Stage is the agent accounting for the run. It is recorded as soon as
 	// the Job's result is collected, before the push and the pull request,
 	// so a run whose pull request is still to open already shows its cost.
+	// A Running run with a stage no longer holds a scheduler slot: its
+	// agent has finished, and only the forge writes remain.
 	// +optional
 	Stage *StageResult `json:"stage,omitempty"`
 	// Success reports whether the agent produced a fix.
@@ -77,7 +79,13 @@ type RemediationStatus struct {
 	// Branch carrying the pushed fix.
 	// +optional
 	Branch string `json:"branch,omitempty"`
-	// PushedCommit is the SHA of the pushed commit.
+	// Commit is the fix's commit on the forge, recorded as soon as it
+	// exists and before the branch points at it, so a retried push reuses
+	// it instead of uploading the content again.
+	// +optional
+	Commit string `json:"commit,omitempty"`
+	// PushedCommit is the SHA of the pushed commit, set once the branch
+	// points at it.
 	// +optional
 	PushedCommit string `json:"pushedCommit,omitempty"`
 	// PullRequest opened for the fix.
@@ -91,6 +99,11 @@ type RemediationStatus struct {
 	// GitHub rate limit, and cleared once the run's outcome is recorded.
 	// +optional
 	RateLimit *RateLimitHold `json:"rateLimit,omitempty"`
+	// ForgeError is set while the push or the pull request keeps failing,
+	// and cleared once it succeeds. Once it has stalled, the run waits for
+	// a human retry on its Finding; the agent does not run again.
+	// +optional
+	ForgeError *ForgeError `json:"forgeError,omitempty"`
 	// Conditions of the run (Complete, RolledUp*).
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`

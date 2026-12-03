@@ -48,6 +48,14 @@ func failed(from v1alpha1.Phase, mutate ...func(*v1alpha1.Finding)) *v1alpha1.Fi
 	}}, mutate...)...)
 }
 
+// stalledPush is a push patchy stopped retrying at stalledAt.
+func stalledPush(stalledAt metav1.Time) v1alpha1.ForgeError {
+	return v1alpha1.ForgeError{
+		Operation: "push the fix", Reason: v1alpha1.ForgeReasonRuleViolation, Permanent: true,
+		Attempts: 1, FirstFailedAt: stalledAt, LastFailedAt: stalledAt, StalledAt: &stalledAt,
+	}
+}
+
 // revivable gives a handed-off finding what a revival needs to take effect:
 // a repository and a completed investigation.
 func revivable(f *v1alpha1.Finding) {
@@ -480,6 +488,40 @@ func TestApplyRetryExpedite(t *testing.T) {
 					t.Errorf("retry.by = %q, want replacement", f.Spec.Retry.By)
 				}
 			},
+		},
+		{
+			// A forge operation patchy stopped retrying (a ruleset blocking
+			// the push, say) takes a retry in whatever phase it waits in.
+			name: "retry a stalled forge operation",
+			finding: finding(v1alpha1.PhaseRemediating, func(f *v1alpha1.Finding) {
+				f.Status.ForgeErrors = []v1alpha1.ForgeError{stalledPush(at(-time.Hour))}
+			}),
+			verb:        VerbRetry,
+			wantChanged: true,
+			check: func(t *testing.T, f *v1alpha1.Finding) {
+				if f.Spec.Retry == nil || f.Spec.Retry.By != "op@acme.test" {
+					t.Errorf("spec.retry = %+v", f.Spec.Retry)
+				}
+			},
+		},
+		{
+			name: "retry keeps a pending request for a stall",
+			finding: finding(v1alpha1.PhaseRemediating, func(f *v1alpha1.Finding) {
+				f.Status.ForgeErrors = []v1alpha1.ForgeError{stalledPush(at(-time.Hour))}
+				f.Spec.Retry = &v1alpha1.ActionRequest{By: "old", At: at(-30 * time.Minute)}
+			}),
+			verb: VerbRetry,
+		},
+		{
+			// Backing off on its own: nothing for a human to do yet.
+			name: "retry a forge operation still retrying",
+			finding: finding(v1alpha1.PhaseRemediating, func(f *v1alpha1.Finding) {
+				e := stalledPush(at(-time.Hour))
+				e.StalledAt = nil
+				f.Status.ForgeErrors = []v1alpha1.ForgeError{e}
+			}),
+			verb:    VerbRetry,
+			wantErr: ErrUnavailable,
 		},
 		{
 			name:        "expedite queued",

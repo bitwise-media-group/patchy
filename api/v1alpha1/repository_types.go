@@ -49,7 +49,8 @@ type Artifact struct {
 // RepositoryStatus is the repository artifact's observed state.
 type RepositoryStatus struct {
 	// Conditions of the repository (Ready: artifact available; Stalled:
-	// cannot fetch, or artifact over the size cap).
+	// the forge keeps refusing the fetch, or the artifact is over the size
+	// cap).
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 	// ObservedGeneration is the last spec generation acted on.
@@ -65,6 +66,12 @@ type RepositoryStatus struct {
 	// Artifact is the served tarball.
 	// +optional
 	Artifact *Artifact `json:"artifact,omitempty"`
+	// ForgeError is set while resolving or downloading the repository keeps
+	// failing, and cleared once the artifact is ready. Once it has stalled
+	// (Stalled=True), the repository waits for a human retry on its
+	// Finding.
+	// +optional
+	ForgeError *ForgeError `json:"forgeError,omitempty"`
 }
 
 // +kubebuilder:object:root=true

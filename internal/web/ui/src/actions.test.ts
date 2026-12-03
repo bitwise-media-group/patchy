@@ -55,3 +55,38 @@ describe("availableActions on hand-offs", () => {
     expect(availableActions(f)).toEqual(["recheck"]);
   });
 });
+
+// A stalled forge operation (internal/action: RetryAvailable/RetryPending)
+// takes a retry in whatever phase the finding waits in.
+describe("availableActions on forge errors", () => {
+  const stalledPush = {
+    operation: "push the fix",
+    reason: "RuleViolation" as const,
+    attempts: 1,
+    firstFailedAt: done,
+    lastFailedAt: done,
+    stalledAt: done,
+  };
+
+  test("a stalled push offers retry while Remediating", () => {
+    const f = finding({ phase: "Remediating", forgeErrors: [stalledPush] });
+    expect(availableActions(f)).toContain("retry");
+  });
+
+  test("a retry made after the stall hides the button", () => {
+    const f = finding({
+      phase: "Remediating",
+      forgeErrors: [stalledPush],
+      retry: { by: "alice", at: "2026-07-14T05:00:00Z" },
+    });
+    expect(availableActions(f)).not.toContain("retry");
+  });
+
+  test("an operation still retrying by itself offers no retry", () => {
+    const f = finding({
+      phase: "Remediating",
+      forgeErrors: [{ ...stalledPush, stalledAt: undefined, retryAt: "2026-07-14T04:30:00Z" }],
+    });
+    expect(availableActions(f)).not.toContain("retry");
+  });
+});

@@ -25,7 +25,8 @@ const (
 	// VerbApprove releases the breaking-change hold and revives handed-off
 	// findings.
 	VerbApprove = "approve"
-	// VerbRetry recovers a Failed finding to the state it failed from.
+	// VerbRetry recovers a Failed finding to the state it failed from, or
+	// resumes a forge operation that stalled (status.forgeErrors).
 	VerbRetry = "retry"
 	// VerbRecheck sends a finding handed off for want of a repository back
 	// to have one looked for again, optionally naming it.
@@ -162,10 +163,13 @@ func Apply(f *v1alpha1.Finding, verb, user, note string, now time.Time) (changed
 		return approve(f, user, note, now)
 
 	case VerbRetry:
-		if v1alpha1.RetryTarget(f) == "" {
-			return false, ErrUnavailable // not Failed, or no recoverable history
+		// A retry recovers a Failed finding, or resumes a forge operation
+		// patchy stopped retrying (status.forgeErrors) once its cause is
+		// fixed.
+		if !v1alpha1.RetryAvailable(f) {
+			return false, ErrUnavailable // not Failed or stalled, or no recoverable history
 		}
-		if v1alpha1.RetryRequested(f) {
+		if v1alpha1.RetryPending(f) {
 			return false, nil // a fresh retry is already pending consumption
 		}
 		f.Spec.Retry = &v1alpha1.ActionRequest{By: user, At: metav1.NewTime(now)}

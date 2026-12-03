@@ -26,10 +26,13 @@ func New(baseURL string, opts ...ghclient.Option) *Pusher {
 }
 
 // Push creates one commit from the changeset on top of its base SHA and
-// points branch at it, returning the commit SHA. The short-lived write token lives only for this call
-// and is never persisted.
+// points branch at it, returning the commit SHA. commit, when set, is the
+// commit an earlier attempt created for the same changeset: it is reused if
+// the forge still has it. A failure to point the branch is a
+// *ghclient.PushError carrying the commit. The short-lived write token
+// lives only for this call and is never persisted.
 func (p *Pusher) Push(ctx context.Context, repo ghclient.Repo, token, branch string,
-	cs *envelope.Changeset) (string, error) {
+	cs *envelope.Changeset, commit string) (string, error) {
 	client, err := ghclient.NewToken(token, p.baseURL, p.opts...)
 	if err != nil {
 		return "", fmt.Errorf("ghpush: %w", err)
@@ -39,6 +42,7 @@ func (p *Pusher) Push(ctx context.Context, repo ghclient.Repo, token, branch str
 		BaseSHA: cs.BaseSHA,
 		Message: cs.CommitMessage,
 		Deletes: cs.Deletes,
+		Commit:  commit,
 	}
 	for _, up := range cs.Upserts {
 		content, err := base64.StdEncoding.DecodeString(up.ContentB64)

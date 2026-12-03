@@ -1,10 +1,10 @@
 ## patchy retry
 
-Retry a failed finding from the state it failed in
+Retry a failed finding, or a forge request patchy stopped retrying
 
 ### Synopsis
 
-Retry a failed finding from the state it failed in.
+Retry a failed finding, or a forge request patchy stopped retrying.
 
 The action writes only to the finding's spec. A controller sees the change and
 moves the phase. Repeating an action that has already taken effect does nothing,

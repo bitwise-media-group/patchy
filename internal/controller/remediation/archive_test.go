@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 
@@ -196,5 +198,53 @@ func TestRemediationArchiveRequiredFailsClosed(t *testing.T) {
 	}
 	if rem.Status.Stage.Usage.CostUSD == "" {
 		t.Error("fail-closed run lost the agent's accounting")
+	}
+}
+
+// TestRemediationRetryPushesFromArchive: a stalled push whose change was too
+// big to stash, retried after the agent Job has gone, pushes the archived
+// changeset and opens the pull request with the archived full report, not
+// status.report's truncated copy. The agent does not run again.
+func TestRemediationRetryPushesFromArchive(t *testing.T) {
+	runner := patchedEvent()
+	fw := &fakeForge{pushErr: rulesetRejection()}
+	r, _, read := archivingRemediation(t, runner, fw, false)
+	remOnce(t, r, remKey)
+	rem, fnd, _ := read()
+	if rem.Status.ForgeError == nil || !rem.Status.ForgeError.Stalled() || rem.Status.Stage.Archive == nil {
+		t.Fatalf("forgeError %+v archive %+v, want an archived run stalled on its push",
+			rem.Status.ForgeError, rem.Status.Stage.Archive)
+	}
+
+	// No stash (too big to keep in a ConfigMap), no Job, a truncated report.
+	if err := r.Delete(t.Context(), &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Namespace: "patchy", Name: stashName(remKey),
+	}}); err != nil {
+		t.Fatalf("delete stash: %v", err)
+	}
+	runner.gone = true
+	rem.Status.Report = "truncated copy"
+	if err := r.Status().Update(t.Context(), &rem); err != nil {
+		t.Fatalf("update report: %v", err)
+	}
+
+	retryAt := metav1.NewTime(rem.Status.ForgeError.StalledAt.Add(time.Minute))
+	fnd.Spec.Retry = &v1alpha1.ActionRequest{By: "alice", At: retryAt}
+	if err := r.Update(t.Context(), &fnd); err != nil {
+		t.Fatalf("Update finding: %v", err)
+	}
+	fw.pushErr = nil
+	remOnce(t, r, remKey)
+
+	rem, _, _ = read()
+	if rem.Status.Phase != v1alpha1.RunComplete || rem.Status.PullRequest == nil {
+		t.Fatalf("phase %q PR %+v, want Complete with a pull request", rem.Status.Phase, rem.Status.PullRequest)
+	}
+	if len(runner.created) != 0 || len(fw.pushed) != 2 {
+		t.Errorf("jobs created %d, pushes %d; want no agent run and one more push", len(runner.created), len(fw.pushed))
+	}
+	if len(fw.bodies) != 1 || !strings.Contains(fw.bodies[0], "fix report") ||
+		strings.Contains(fw.bodies[0], "truncated copy") {
+		t.Errorf("pull request body = %q, want the archived report", fw.bodies)
 	}
 }

@@ -32,7 +32,7 @@ func NewForgeWriter(forges *forge.Store) ForgeWriter {
 // Forge's baseURL (the same endpoint every other call on that Forge uses),
 // so a GHES or fake forge is honoured on the write path too.
 func (w *forgeWriter) Push(
-	ctx context.Context, namespace, repoURL, branch string, cs *envelope.Changeset,
+	ctx context.Context, namespace, repoURL, branch string, cs *envelope.Changeset, commit string,
 ) (string, error) {
 	res, err := w.forges.Resolve(ctx, namespace, repoURL)
 	if err != nil {
@@ -47,7 +47,7 @@ func (w *forgeWriter) Push(
 		return "", fmt.Errorf("resolve forge proxy: %w", err)
 	}
 	return ghpush.New(res.Forge.Spec.BaseURL, ghclient.WithProxy(purl)).
-		Push(ctx, res.Repo, token, branch, cs)
+		Push(ctx, res.Repo, token, branch, cs, commit)
 }
 
 // EnsurePR implements ForgeWriter: find-by-head first so a crash between

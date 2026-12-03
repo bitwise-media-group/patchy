@@ -8,7 +8,9 @@ const (
 	// ConditionReady is the summary condition on every kind.
 	ConditionReady = "Ready"
 	// ConditionStalled marks an object that cannot progress without operator
-	// action (ambiguous forge match, oversized artifact, ambiguous tracking).
+	// action: an oversized artifact, or a forge operation patchy has stopped
+	// retrying (on a Finding or Repository, the reason is the forge error
+	// reason, and a human retry on the Finding resumes it).
 	ConditionStalled = "Stalled"
 	// ConditionAccumulationComplete marks a Finding whose 1-hour accumulation
 	// window has closed. Accumulation is a condition rather than a phase
@@ -85,4 +87,9 @@ const (
 	// or the controller's own pacing of the requests that create content).
 	// status.rateLimit carries the same wait.
 	ReasonRateLimited = "RateLimited"
+	// ReasonForgeError is the reason of the Warning event recorded when a
+	// forge request fails for a reason other than a rate limit: on each
+	// failure while patchy retries it, and when it stalls for a human retry.
+	// status.forgeError (forgeErrors on a Finding) carries the same failure.
+	ReasonForgeError = "ForgeError"
 )

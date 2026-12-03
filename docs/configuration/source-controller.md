@@ -25,6 +25,7 @@ The [shared flags](index.md#shared-flags), plus:
 | `--artifact-base-url`  | `PATCHY_ARTIFACT_BASE_URL`  | in-cluster Service   | Base URL minted into Repository statuses for agent fetches                         |
 | `--artifact-dir`       | `PATCHY_ARTIFACT_DIR`       | `/data/artifacts`    | Directory the artifact tarballs are stored in                                      |
 | `--max-artifact-bytes` | `PATCHY_MAX_ARTIFACT_BYTES` | `1073741824` (1 GiB) | Largest repository tarball stored; larger repositories stall (`Stalled` condition) |
+| `--forge-retry-window` | `PATCHY_FORGE_RETRY_WINDOW` | `1h`                 | How long a fetch failing for a temporary reason is retried before it stalls        |
 
 Only the optional [evaluation-controller](evaluation-controller.md) uses the internal workspace endpoint. It streams
 evolve's workspace bundles to it:
@@ -47,7 +48,12 @@ You only need to set `--artifact-base-url` when the Service name differs from th
   `ForgeResolved: False` / `Ambiguous`.
 - **Repository reconciler**: the investigation-controller's gate creates each `Repository`. This reconciler resolves it
   to its Forge, pins its head SHA **once**, and downloads the tarball at that commit. The pin guarantees that
-  investigation and remediation see the same code.
+  investigation and remediation see the same code. A forge error on the way (the App not installed, the branch gone, a
+  5xx) is recorded on the Repository's `status.forgeError`. A temporary one is retried with backoff for
+  `--forge-retry-window`, and a permanent one stalls the Repository (`Stalled=True`, reason the forge error reason) at
+  once. The investigation gate mirrors it onto the Finding, which stays `Enhanced` until someone retries it; the gate
+  hands that retry on to the Repository as its `patchy.bitwisemedia.uk/retry` annotation. See
+  [Forge errors](../operate/forge-errors.md).
 - **Artifact server**: serves the stored tarballs on `--artifact-addr`. The Deployment stores them in an `emptyDir`.
   They can be rebuilt from the pinned SHA, so after a pod restart the controller downloads them again. The Service is
   reachable only inside the cluster, and the NetworkPolicies restrict the port to the agent namespace.

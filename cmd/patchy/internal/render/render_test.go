@@ -302,7 +302,7 @@ func TestInvestigationHoldReasons(t *testing.T) {
 // while it is not the reason the finding stopped.
 func TestFindingProblems(t *testing.T) {
 	stalled := metav1.NewTime(testClock.Add(-time.Hour))
-	f := &v1alpha1.Finding{ObjectMeta: metav1.ObjectMeta{Name: "gh-cs-orders-1", CreationTimestamp: stalled}}
+	f := &v1alpha1.Finding{Name: "gh-cs-orders-1", CreationTimestamp: stalled}
 	f.Status.Phase = v1alpha1.PhaseRemediating
 	f.Status.LastFailureReason = "timeout: an earlier attempt"
 	f.Status.ForgeErrors = []v1alpha1.ForgeError{{

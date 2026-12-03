@@ -14,7 +14,7 @@ import (
 
 // finding builds a Finding whose phase log walks phases, ending in the last.
 func finding(phases ...v1alpha1.Phase) *v1alpha1.Finding {
-	f := &v1alpha1.Finding{ObjectMeta: metav1.ObjectMeta{Name: "fnd"}}
+	f := &v1alpha1.Finding{Name: "fnd"}
 	for _, p := range phases {
 		f.Status.PhaseTimes = append(f.Status.PhaseTimes, v1alpha1.PhaseTime{Phase: p})
 	}

@@ -217,9 +217,8 @@ func TestRemediationRetryPushesFromArchive(t *testing.T) {
 	}
 
 	// No stash (too big to keep in a ConfigMap), no Job, a truncated report.
-	if err := r.Delete(t.Context(), &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
-		Namespace: "patchy", Name: stashName(remKey),
-	}}); err != nil {
+	if err := r.Delete(t.Context(), &corev1.ConfigMap{
+		Namespace: "patchy", Name: stashName(remKey)}); err != nil {
 		t.Fatalf("delete stash: %v", err)
 	}
 	runner.gone = true

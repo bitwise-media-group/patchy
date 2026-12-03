@@ -32,7 +32,7 @@ func retryingIssue() v1alpha1.ForgeError {
 }
 
 func failedRemediation() *v1alpha1.Finding {
-	f := &v1alpha1.Finding{ObjectMeta: metav1.ObjectMeta{Name: "f"}}
+	f := &v1alpha1.Finding{Name: "f"}
 	f.Status.Phase = v1alpha1.PhaseFailed
 	f.Status.PhaseTimes = []v1alpha1.PhaseTime{
 		{Phase: v1alpha1.PhaseQueued}, {Phase: v1alpha1.PhaseRemediating}, {Phase: v1alpha1.PhaseFailed},

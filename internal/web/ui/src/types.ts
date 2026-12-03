@@ -494,6 +494,9 @@ export interface DatasetUser {
   // The Integrations the user may link GitHub through; absent when linking
   // is off.
   github?: GitHubLink[];
+  // What the latest demo reset is retrying or left behind (holders of reset
+  // only), under the user menu's reset item.
+  reset?: Problem[];
 }
 
 // Dataset is the payload behind GET /api/rollups: the metrics summary, plus

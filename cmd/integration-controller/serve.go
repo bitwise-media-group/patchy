@@ -172,6 +172,8 @@ func serve(ctx context.Context, opts *cli.Options) error {
 	ic := &integration.IntegrationReconciler{
 		Client: mgr.GetClient(), Creds: creds, Log: log,
 		ResetDedup: srv.ResetDedup,
+		ForgeRetry: forgeerr.Policy{Window: opts.Duration(forgeerr.WindowFlag)},
+		Events:     mgr.GetEventRecorder("integration-controller"),
 	}
 	if err := ic.SetupWithManager(mgr); err != nil {
 		return err

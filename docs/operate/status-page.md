@@ -310,8 +310,9 @@ Select the signed-in name in the top bar to open a menu with sign-out and two de
 - **Reset all data** (verb `reset`)
 
 Both are custom verbs on `integrations.patchy.bitwisemedia.uk`, and each is hidden unless you have its grant. Together
-they re-run the full pipeline from ingestion. [Demo mode](../deployment/dev-fake.md#the-demo-loop-replay-and-reset)
-covers what they write and when to grant them.
+they re-run the full pipeline from ingestion. While the last reset is retrying a GitHub failure, or once it has left
+issues or alerts it could not clean up, a note under **Reset all data** says so and links to the configuration view.
+[Demo mode](../deployment/dev-fake.md#the-demo-loop-replay-and-reset) covers what they write and when to grant them.
 
 ## Access model
 

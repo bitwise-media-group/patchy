@@ -97,6 +97,13 @@ the namespace. Each one needs its own custom RBAC verb, and the menu hides it if
     issue (the credential needs admin-level repository permission for this). It also **reopens** the code-scanning
     alerts that patchy dismissed. Use it on demo repositories only.
 
+The GitHub cleanup runs before the cluster is wiped, because the findings carry the issue and alert numbers it needs. An
+issue or alert that is already gone counts as cleaned up. A temporary GitHub failure (a `5xx`) keeps the findings and
+retries the whole cleanup with backoff, until the forge retry window (`--forge-retry-window`, `1h` by default) closes. A
+failure retrying cannot fix (a missing permission, say) does not hold the reset up. Either way the reset then finishes,
+and `status.reset.leftOver` on the Integration summarizes what it could not clean up. The configuration view and the
+user menu show it; clean those objects up by hand. See [Forge errors](../operate/forge-errors.md#demo-reset).
+
 Reset followed by Replay runs the pipeline again from ingestion. This is the demo loop. Grant these verbs to few people.
 The `patchy-findings-admin` example tier in `rbac.users.example.yaml` bundles them with the operator verbs.
 

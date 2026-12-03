@@ -752,10 +752,236 @@ spec:
                       lookback horizon; the oldest part of the window went unscanned.
                     type: boolean
                 type: object
+              reset:
+                description: |-
+                  Reset reports the latest demo reset: its attempts, and what it left
+                  behind.
+                properties:
+                  at:
+                    description: At is the spec.reset.at this record answers.
+                    format: date-time
+                    type: string
+                  attempts:
+                    description: |-
+                      Attempts counts the cleanup passes tried. A pass held by a rate limit
+                      is not counted.
+                    format: int32
+                    type: integer
+                  completedAt:
+                    description: |-
+                      CompletedAt is when the reset finished: the pipeline resources are
+                      deleted and status.resetAt echoes the request.
+                    format: date-time
+                    type: string
+                  error:
+                    description: |-
+                      Error is the last pass's failure that was not GitHub's (listing or
+                      deleting the pipeline resources); the next pass retries it.
+                    maxLength: 1024
+                    type: string
+                  leftOver:
+                    description: |-
+                      LeftOver summarizes the forge objects the reset could not clean up
+                      (tracking issues it could not delete or close, alerts it could not
+                      reopen): failures retrying cannot fix, and temporary ones still
+                      failing when the retry window closed. The reset finished without
+                      them, so they need cleaning up by hand.
+                    items:
+                      description: |-
+                        ForgeErrorSummary tallies one forge operation's failures for one reason
+                        across many objects: the repositories a backfill skipped, the issues and
+                        alerts a demo reset left behind. Status holds summaries, never one entry
+                        per object, so it stays bounded at any estate size: one entry per
+                        (operation, reason), a count, one sample message and a few sample object
+                        names. Every object still gets its own log line.
+                      properties:
+                        count:
+                          description: Count is how many objects failed this way.
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        firstFailedAt:
+                          description: FirstFailedAt is the first failure the entry
+                            covers.
+                          format: date-time
+                          type: string
+                        hint:
+                          description: Hint says what an operator should change.
+                          maxLength: 1024
+                          type: string
+                        lastFailedAt:
+                          description: LastFailedAt is the latest.
+                          format: date-time
+                          type: string
+                        message:
+                          description: Message is the forge's own explanation of the
+                            first failure.
+                          maxLength: 512
+                          type: string
+                        operation:
+                          description: Operation is what failed, as a verb phrase
+                            ("list the alerts").
+                          type: string
+                        permanent:
+                          description: Permanent marks failures that retrying cannot
+                            fix by themselves.
+                          type: boolean
+                        reason:
+                          description: Reason classifies the failures.
+                          enum:
+                          - Unauthorized
+                          - Forbidden
+                          - NotInstalled
+                          - NotFound
+                          - Gone
+                          - Archived
+                          - RuleViolation
+                          - Invalid
+                          - Unavailable
+                          type: string
+                        samples:
+                          description: |-
+                            Samples names up to ten of the objects that failed ("acme/api",
+                            "acme/api#12", "acme/api alert 7").
+                          items:
+                            maxLength: 256
+                            type: string
+                          maxItems: 10
+                          type: array
+                      required:
+                      - count
+                      - firstFailedAt
+                      - lastFailedAt
+                      - operation
+                      - reason
+                      type: object
+                    maxItems: 32
+                    type: array
+                  rateLimit:
+                    description: RateLimit is set while a pass waits for a GitHub
+                      rate limit.
+                    properties:
+                      operation:
+                        description: |-
+                          Operation is what is waiting, as a verb phrase ("open the tracking
+                          issue", "open the pull request").
+                        type: string
+                      reason:
+                        description: |-
+                          Reason is the kind of limit: secondary (GitHub's content-creation
+                          limit), primary (the hourly request budget) or paced (the
+                          controller's own pacing of the requests that create content).
+                        enum:
+                        - secondary
+                        - primary
+                        - paced
+                        type: string
+                      until:
+                        description: Until is when the limit lifts and the controller
+                          retries.
+                        format: date-time
+                        type: string
+                    required:
+                    - reason
+                    - until
+                    type: object
+                  retryAt:
+                    description: |-
+                      RetryAt is when the next pass is due, while the reset waits out a
+                      temporary failure or a rate limit.
+                    format: date-time
+                    type: string
+                  retrying:
+                    description: |-
+                      Retrying summarizes the last pass's temporary failures, which the
+                      next pass tries again. The Findings the cleanup reads are kept until
+                      none is left or the retry window closes.
+                    items:
+                      description: |-
+                        ForgeErrorSummary tallies one forge operation's failures for one reason
+                        across many objects: the repositories a backfill skipped, the issues and
+                        alerts a demo reset left behind. Status holds summaries, never one entry
+                        per object, so it stays bounded at any estate size: one entry per
+                        (operation, reason), a count, one sample message and a few sample object
+                        names. Every object still gets its own log line.
+                      properties:
+                        count:
+                          description: Count is how many objects failed this way.
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        firstFailedAt:
+                          description: FirstFailedAt is the first failure the entry
+                            covers.
+                          format: date-time
+                          type: string
+                        hint:
+                          description: Hint says what an operator should change.
+                          maxLength: 1024
+                          type: string
+                        lastFailedAt:
+                          description: LastFailedAt is the latest.
+                          format: date-time
+                          type: string
+                        message:
+                          description: Message is the forge's own explanation of the
+                            first failure.
+                          maxLength: 512
+                          type: string
+                        operation:
+                          description: Operation is what failed, as a verb phrase
+                            ("list the alerts").
+                          type: string
+                        permanent:
+                          description: Permanent marks failures that retrying cannot
+                            fix by themselves.
+                          type: boolean
+                        reason:
+                          description: Reason classifies the failures.
+                          enum:
+                          - Unauthorized
+                          - Forbidden
+                          - NotInstalled
+                          - NotFound
+                          - Gone
+                          - Archived
+                          - RuleViolation
+                          - Invalid
+                          - Unavailable
+                          type: string
+                        samples:
+                          description: |-
+                            Samples names up to ten of the objects that failed ("acme/api",
+                            "acme/api#12", "acme/api alert 7").
+                          items:
+                            maxLength: 256
+                            type: string
+                          maxItems: 10
+                          type: array
+                      required:
+                      - count
+                      - firstFailedAt
+                      - lastFailedAt
+                      - operation
+                      - reason
+                      type: object
+                    maxItems: 32
+                    type: array
+                  startedAt:
+                    description: |-
+                      StartedAt is the first attempt; the forge retry window counts from
+                      here.
+                    format: date-time
+                    type: string
+                required:
+                - at
+                - startedAt
+                type: object
               resetAt:
                 description: |-
-                  ResetAt echoes spec.reset.at once the receiver's dedup window has
-                  been dropped; a spec.reset newer than this triggers another drop.
+                  ResetAt echoes spec.reset.at once the reset has finished and the
+                  receiver's dedup window has been dropped; a spec.reset newer than
+                  this triggers another reset.
                 format: date-time
                 type: string
               webhookPath:

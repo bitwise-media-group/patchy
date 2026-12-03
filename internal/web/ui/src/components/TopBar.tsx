@@ -5,7 +5,8 @@
 // opens under the bar, with full-width tap targets.
 
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { AdminVerb, DatasetHeader } from "../types";
+import type { AdminVerb, DatasetHeader, Problem } from "../types";
+import { formatCount } from "../format";
 import type { DataMode } from "../api";
 import { readProvider, signOut } from "../auth";
 import { githubHint } from "../repositories";
@@ -57,6 +58,7 @@ const MENU_ITEM =
 function AccountActions({
   connectHint,
   adminActions,
+  resetProblems,
   adminBusy,
   onAdmin,
   onDone,
@@ -64,6 +66,7 @@ function AccountActions({
 }: {
   connectHint: boolean;
   adminActions: AdminVerb[];
+  resetProblems: Problem[];
   adminBusy: AdminVerb | null;
   onAdmin: (verb: AdminVerb) => void;
   onDone: () => void;
@@ -108,6 +111,17 @@ function AccountActions({
           {adminBusy === "reset" ? "Resetting…" : armedReset ? "Select again to delete everything" : "Reset all data"}
         </button>
       ) : null}
+      {adminActions.includes("reset") && resetProblems.length > 0 ? (
+        <a class={`${MENU_ITEM} no-underline`} role={role} href={hrefForConfig()} onClick={onDone}>
+          <Icon name="alertTriangle" size={15} class="flex-none text-amber" />
+          <span class="min-w-0">
+            {resetHeadline(resetProblems)}
+            <span class="block max-w-[260px] text-[12px] font-normal text-muted">
+              {resetProblems.map((p) => p.title).join(". ")}
+            </span>
+          </span>
+        </a>
+      ) : null}
       {adminActions.length > 0 ? <div class="mx-1 my-1 h-px bg-line" role="separator" /> : null}
       <button type="button" class={MENU_ITEM} role={role} onClick={() => void signOut()}>
         <Icon name="logOut" size={15} class="flex-none text-muted" />
@@ -117,16 +131,26 @@ function AccountActions({
   );
 }
 
+// resetHeadline sums up the last demo reset's problems for the user menu:
+// still retrying, or how many objects it left for a person to clean up.
+function resetHeadline(problems: Problem[]): string {
+  if (problems.some((p) => p.state === "retrying")) return "The last reset is retrying";
+  const n = problems.reduce((sum, p) => sum + (p.count ?? 0), 0);
+  return n === 1 ? "The last reset left 1 object behind" : `The last reset left ${formatCount(n)} objects behind`;
+}
+
 function UserMenu({
   name,
   connectHint,
   adminActions,
+  resetProblems,
   adminBusy,
   onAdmin,
 }: {
   name: string;
   connectHint: boolean;
   adminActions: AdminVerb[];
+  resetProblems: Problem[];
   adminBusy: AdminVerb | null;
   onAdmin: (verb: AdminVerb) => void;
 }) {
@@ -172,6 +196,7 @@ function UserMenu({
           <AccountActions
             connectHint={connectHint}
             adminActions={adminActions}
+            resetProblems={resetProblems}
             adminBusy={adminBusy}
             onAdmin={onAdmin}
             onDone={() => setOpen(false)}
@@ -259,6 +284,7 @@ export function TopBar({
   const signedIn = Boolean(dataset?.user?.loggedIn || (mode === "live" && readProvider()?.authenticated));
   const userName = dataset?.user?.loggedIn ? dataset.user.name : "account";
   const adminActions = dataset?.user?.adminActions ?? [];
+  const resetProblems = dataset?.user?.reset ?? [];
   const connectHint = githubHint(dataset?.user);
 
   return (
@@ -297,6 +323,7 @@ export function TopBar({
               name={userName}
               connectHint={connectHint}
               adminActions={adminActions}
+              resetProblems={resetProblems}
               adminBusy={adminBusy}
               onAdmin={onAdmin}
             />
@@ -356,6 +383,7 @@ export function TopBar({
                   <AccountActions
                     connectHint={connectHint}
                     adminActions={adminActions}
+                    resetProblems={resetProblems}
                     adminBusy={adminBusy}
                     onAdmin={onAdmin}
                     onDone={() => setMenuOpen(false)}

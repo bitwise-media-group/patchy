@@ -11,15 +11,18 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/internal/action"
 	"github.com/bitwise-media-group/patchy/internal/archive"
+	"github.com/bitwise-media-group/patchy/internal/problem"
 	"github.com/bitwise-media-group/patchy/internal/web/auth"
 	"github.com/bitwise-media-group/patchy/internal/web/authz"
 	"github.com/bitwise-media-group/patchy/internal/web/ghlink"
@@ -228,6 +231,9 @@ func newUser(v viewer) *User {
 // links themselves for the maintainer paths.
 func (s *Server) userWithLinks(r *http.Request, v viewer) (*User, []linked) {
 	u := newUser(v)
+	if slices.Contains(u.AdminActions, authz.VerbReset) {
+		u.Reset = s.resetProblems(r.Context())
+	}
 	if !s.githubEnabled() {
 		return u, nil
 	}
@@ -367,4 +373,35 @@ func writeJSONGzip(w http.ResponseWriter, r *http.Request, v any) {
 	}
 	_ = json.NewEncoder(gz).Encode(v)
 	_ = gz.Close()
+}
+
+// resetProblems is what the latest demo reset is retrying or left behind.
+// Every active Integration carries the same reset request and runs it in
+// turn, so the problems of each that answered the newest request are
+// gathered; the ones that ran after the first find nothing left to clean.
+// A failure to list is logged and shows nothing: the menu is not the place
+// to fail.
+func (s *Server) resetProblems(ctx context.Context) []Problem {
+	var list v1alpha1.IntegrationList
+	if err := s.client.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
+		s.log.LogAttrs(ctx, slog.LevelWarn, "list integrations for reset problems", slog.Any("error", err))
+		return nil
+	}
+	var latest *metav1.Time
+	for i := range list.Items {
+		if st := list.Items[i].Status.Reset; st != nil && (latest == nil || latest.Before(&st.At)) {
+			latest = &st.At
+		}
+	}
+	var out []problem.Problem
+	for i := range list.Items {
+		if st := list.Items[i].Status.Reset; st != nil && st.At.Equal(latest) {
+			for _, p := range problem.OfIntegration(&list.Items[i]) {
+				if p.Stage == problem.StageReset {
+					out = append(out, p)
+				}
+			}
+		}
+	}
+	return wireProblemList(out)
 }

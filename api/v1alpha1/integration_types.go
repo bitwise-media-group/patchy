@@ -564,6 +564,52 @@ type RedeliveryStatus struct {
 	ReplayedAt *metav1.Time `json:"replayedAt,omitempty"`
 }
 
+// ResetStatus reports the demo reset spec.reset asked for: its attempts
+// while GitHub cleanup fails for a temporary reason, and what it left
+// behind once it finished. Objects are never listed one by one: each list
+// is a summary per operation and reason.
+type ResetStatus struct {
+	// At is the spec.reset.at this record answers.
+	At metav1.Time `json:"at"`
+	// StartedAt is the first attempt; the forge retry window counts from
+	// here.
+	StartedAt metav1.Time `json:"startedAt"`
+	// Attempts counts the cleanup passes tried. A pass held by a rate limit
+	// is not counted.
+	// +optional
+	Attempts int32 `json:"attempts,omitempty"`
+	// RetryAt is when the next pass is due, while the reset waits out a
+	// temporary failure or a rate limit.
+	// +optional
+	RetryAt *metav1.Time `json:"retryAt,omitempty"`
+	// Retrying summarizes the last pass's temporary failures, which the
+	// next pass tries again. The Findings the cleanup reads are kept until
+	// none is left or the retry window closes.
+	// +optional
+	// +kubebuilder:validation:MaxItems=32
+	Retrying []ForgeErrorSummary `json:"retrying,omitempty"`
+	// RateLimit is set while a pass waits for a GitHub rate limit.
+	// +optional
+	RateLimit *RateLimitHold `json:"rateLimit,omitempty"`
+	// Error is the last pass's failure that was not GitHub's (listing or
+	// deleting the pipeline resources); the next pass retries it.
+	// +optional
+	// +kubebuilder:validation:MaxLength=1024
+	Error string `json:"error,omitempty"`
+	// CompletedAt is when the reset finished: the pipeline resources are
+	// deleted and status.resetAt echoes the request.
+	// +optional
+	CompletedAt *metav1.Time `json:"completedAt,omitempty"`
+	// LeftOver summarizes the forge objects the reset could not clean up
+	// (tracking issues it could not delete or close, alerts it could not
+	// reopen): failures retrying cannot fix, and temporary ones still
+	// failing when the retry window closed. The reset finished without
+	// them, so they need cleaning up by hand.
+	// +optional
+	// +kubebuilder:validation:MaxItems=32
+	LeftOver []ForgeErrorSummary `json:"leftOver,omitempty"`
+}
+
 // IntegrationStatus is the integration's observed state.
 type IntegrationStatus struct {
 	// Conditions of the integration (Ready: credential valid, system
@@ -589,10 +635,15 @@ type IntegrationStatus struct {
 	// Redelivery reports the last failed-delivery sweep.
 	// +optional
 	Redelivery *RedeliveryStatus `json:"redelivery,omitempty"`
-	// ResetAt echoes spec.reset.at once the receiver's dedup window has
-	// been dropped; a spec.reset newer than this triggers another drop.
+	// ResetAt echoes spec.reset.at once the reset has finished and the
+	// receiver's dedup window has been dropped; a spec.reset newer than
+	// this triggers another reset.
 	// +optional
 	ResetAt *metav1.Time `json:"resetAt,omitempty"`
+	// Reset reports the latest demo reset: its attempts, and what it left
+	// behind.
+	// +optional
+	Reset *ResetStatus `json:"reset,omitempty"`
 }
 
 // +kubebuilder:object:root=true

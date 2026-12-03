@@ -6,6 +6,7 @@ package problem
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -245,10 +246,11 @@ func summaryTitle(op string, n int32) string {
 }
 
 // OfIntegration lists what is wrong with an Integration's own work: the
-// redelivery sweep failing. Nil when nothing is. Its backfills are
-// reported per BackfillRequest (OfBackfill).
+// redelivery sweep failing, a demo reset retrying, or what the last reset
+// left behind. Nil when nothing is. Its backfills are reported per
+// BackfillRequest (OfBackfill).
 func OfIntegration(integ *v1alpha1.Integration) []Problem {
-	var out []Problem
+	out := ofReset(integ.Status.Reset)
 	if red := integ.Status.Redelivery; red != nil && red.Error != "" {
 		out = append(out, Problem{
 			Kind: KindError, State: StateRetrying, Stage: StageDelivery,
@@ -257,6 +259,32 @@ func OfIntegration(integ *v1alpha1.Integration) []Problem {
 			Hint: "Failed deliveries are not redelivered while the sweep fails. Check the Integration's " +
 				"credential and the App's webhook settings; the sweep runs again on the next check.",
 			Since: red.LastSweepAt.DeepCopy(),
+		})
+	}
+	return out
+}
+
+// ofReset lists a demo reset's problems: while it retries, the last pass's
+// temporary failures (and a cluster failure); once finished, what it left
+// behind.
+func ofReset(st *v1alpha1.ResetStatus) []Problem {
+	if st == nil {
+		return nil
+	}
+	if st.CompletedAt != nil {
+		return Summaries(st.LeftOver, StageReset)
+	}
+	var out []Problem
+	for _, p := range Summaries(st.Retrying, StageReset) {
+		p.State, p.RetryAt, p.Attempts = StateRetrying, st.RetryAt.DeepCopy(), st.Attempts
+		p.Title = strings.Replace(p.Title, "Couldn't", "Reset retrying: couldn't", 1)
+		out = append(out, p)
+	}
+	if st.Error != "" {
+		out = append(out, Problem{
+			Kind: KindError, State: StateRetrying, Stage: StageReset,
+			Title: "Reset retrying: couldn't clear the pipeline resources", Message: st.Error,
+			Attempts: st.Attempts, Since: st.StartedAt.DeepCopy(), RetryAt: st.RetryAt.DeepCopy(),
 		})
 	}
 	return out

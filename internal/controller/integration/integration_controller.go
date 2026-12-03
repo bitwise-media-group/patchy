@@ -11,10 +11,12 @@ import (
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
+	"github.com/bitwise-media-group/patchy/internal/forgeerr"
 	"github.com/bitwise-media-group/patchy/internal/ghclient"
 )
 
@@ -40,6 +42,12 @@ type IntegrationReconciler struct {
 	// ClientFor overrides forge-client construction in tests; nil means
 	// Creds.Client.
 	ClientFor func(ctx context.Context, integ *v1alpha1.Integration, repo ghclient.Repo) (resetClient, error)
+	// ForgeRetry bounds how long the demo reset retries a temporary forge
+	// failure before it finishes without those objects.
+	ForgeRetry forgeerr.Policy
+	// Events records a Warning per kind of object a reset left behind; nil
+	// records none.
+	Events events.EventRecorder
 }
 
 // Reconcile implements the Integration control loop.
@@ -70,14 +78,13 @@ func (r *IntegrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	integ.Status.WebhookPath = webhookPath(&integ)
 	integ.Status.ObservedGeneration = integ.Generation
 	// The demo reset runs regardless of the Ready condition (the parts
-	// needing credentials fail into the retry) and echoes status.resetAt
-	// only on success, so a failed attempt keeps the Findings it needs.
-	var resetErr error
+	// needing credentials fail into its own retry) and echoes
+	// status.resetAt once it finishes; until then a retried pass keeps the
+	// Findings it needs. It paces itself (status.reset.retryAt), so this
+	// reconciler's own status writes do not rerun it early.
+	var resetAfter time.Duration
 	if req := pendingReset(&integ); req != nil {
-		if resetErr = r.consumeReset(ctx, &integ, req); resetErr != nil {
-			r.log().LogAttrs(ctx, slog.LevelWarn, "demo reset failed; retrying",
-				slog.String("integration", integ.Name), slog.Any("error", resetErr))
-		}
+		resetAfter = r.consumeReset(ctx, &integ, req)
 	}
 	if cond.Status == metav1.ConditionTrue {
 		if rep := pendingReplay(&integ); rep != nil {
@@ -104,13 +111,12 @@ func (r *IntegrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		}
 		return ctrl.Result{}, err
 	}
-	if resetErr != nil {
-		return ctrl.Result{}, resetErr
-	}
-
 	interval := integ.Spec.Interval.Duration
 	if interval <= 0 {
 		interval = defaultRevalidate
+	}
+	if resetAfter > 0 && resetAfter < interval {
+		interval = resetAfter
 	}
 	return ctrl.Result{RequeueAfter: interval}, nil
 }

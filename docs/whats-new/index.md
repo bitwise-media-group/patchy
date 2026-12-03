@@ -156,6 +156,10 @@ Now they are reported like a finding's problems, in the same note and the same w
   repository) used to fail the whole walk, and the retries spent their attempts on the same refusal. Now the backfill
   skips it, lists the rest, and reports what it skipped on the request, the Integration's card and the repository's row.
   A rate limit is waited out without spending an attempt.
+- **A demo reset finishes.** A tracking issue the reset could not delete used to keep it retrying forever, with nothing
+  on the Integration's status and the findings never wiped. Now a temporary failure is retried for the forge retry
+  window, the reset then finishes either way, and what it could not clean up is listed on the Integration and under
+  **Reset all data** in the user menu.
 
 See [Forge errors](../operate/forge-errors.md#outside-a-finding).
 

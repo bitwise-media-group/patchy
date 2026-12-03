@@ -57,6 +57,9 @@ type User struct {
 	// GitHub lists the Integrations the user may link a GitHub account
 	// through, and whether they have. Absent when linking is off.
 	GitHub []GitHubLink `json:"github,omitempty"`
+	// Reset is what the latest demo reset is retrying or left behind,
+	// rendered under the user menu's reset item. Only for holders of reset.
+	Reset []Problem `json:"reset,omitempty"`
 }
 
 // FindingSummary is the trimmed per-finding projection the list payload

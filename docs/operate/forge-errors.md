@@ -104,10 +104,11 @@ one record per object. Status holds a summary instead: one entry per operation a
 the first message, and up to ten of their names. It stays the same size at fifteen thousand repositories as at fifteen.
 The controller still logs one line per object, and records one `ForgeError` warning event per kind of failure.
 
-| Work                                     | Recorded on                                 | What happens                                                                                    |
-| ---------------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| the failed-delivery sweep                | the Integration (`status.redelivery.error`) | the sweep runs again at the Integration's next check                                            |
-| a backfill listing a repository's alerts | the BackfillRequest (`status.skipped`)      | a permanent failure skips the repository and the walk goes on; a temporary one retries the walk |
+| Work                                                | Recorded on                                 | What happens                                                                                                                |
+| --------------------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| the failed-delivery sweep                           | the Integration (`status.redelivery.error`) | the sweep runs again at the Integration's next check                                                                        |
+| a backfill listing a repository's alerts            | the BackfillRequest (`status.skipped`)      | a permanent failure skips the repository and the walk goes on; a temporary one retries the walk                             |
+| the demo reset deleting issues and reopening alerts | the Integration (`status.reset`)            | a temporary failure retries the whole reset within the retry window; what is left is reported and needs cleaning up by hand |
 
 ### Backfills
 
@@ -120,3 +121,22 @@ repositories and could list none of them fails instead.
 A temporary failure (a `5xx`, a timeout) ends the walk, which is retried whole with backoff, up to five walks. A rate
 limit holds the request until it lifts without spending a walk. A refused credential (`Unauthorized`) fails the request
 at once. Fix the cause, then request the backfill again.
+
+### Demo reset
+
+The [demo reset](../deployment/dev-fake.md#the-demo-loop-replay-and-reset) deletes every finding's tracking issue and
+reopens the alerts patchy dismissed before it wipes the cluster. One issue it cannot delete no longer leaves the reset
+retrying forever with nothing on its status.
+
+- An issue or alert that is already gone (`404`) counts as cleaned up.
+- A temporary failure keeps the findings and retries the whole cleanup with backoff (30 seconds, doubling up to 10
+  minutes) until the retry window, counted from the first attempt, closes. `status.reset.retrying` holds the last
+  attempt's failures and `status.reset.retryAt` the next attempt.
+- A rate limit holds the reset until it lifts, without spending an attempt.
+- A permanent failure (the credential may not delete or close the issue, say), and a temporary one still failing when
+  the window closes, is left over: the reset finishes without it. `status.reset.leftOver` names up to ten of those
+  objects per reason (`acme/api#12`, `acme/api alert 7`), the Integration gets a `ForgeError` warning event, and the
+  user menu and the configuration view say what was left. The reset has removed the findings that pointed at them, so
+  clean them up by hand.
+
+`status.resetAt` echoes `spec.reset.at` once the reset has finished.

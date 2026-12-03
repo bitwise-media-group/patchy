@@ -70,6 +70,36 @@ func TestOfIntegration(t *testing.T) {
 	}
 }
 
+// A reset reports its temporary failures while it retries, and what it
+// left behind once it finished.
+func TestOfIntegrationReset(t *testing.T) {
+	retryAt := metav1.NewTime(t0.Add(time.Minute))
+	summary := v1alpha1.ForgeErrorSummary{
+		Operation: v1alpha1.ForgeOpReopenAlert, Reason: v1alpha1.ForgeReasonUnavailable,
+		Count: 3, FirstFailedAt: t0, LastFailedAt: t0, Samples: []string{"acme/api alert 7"},
+	}
+	integ := &v1alpha1.Integration{}
+	integ.Status.Reset = &v1alpha1.ResetStatus{
+		At: t0, StartedAt: t0, Attempts: 2, RetryAt: &retryAt,
+		Retrying: []v1alpha1.ForgeErrorSummary{summary}, Error: "delete all findings: conflict",
+	}
+	got := OfIntegration(integ)
+	const title = "Reset retrying: couldn't reopen 3 alerts: the forge is unavailable"
+	if len(got) != 2 || got[0].State != StateRetrying || got[0].Title != title || got[0].Attempts != 2 ||
+		!got[0].RetryAt.Equal(&retryAt) || got[1].Kind != KindError {
+		t.Fatalf("OfIntegration(retrying) = %+v, want the pass's failures, retrying", got)
+	}
+
+	done := metav1.NewTime(t0.Add(time.Hour))
+	integ.Status.Reset = &v1alpha1.ResetStatus{
+		At: t0, StartedAt: t0, Attempts: 3, CompletedAt: &done, LeftOver: []v1alpha1.ForgeErrorSummary{summary},
+	}
+	got = OfIntegration(integ)
+	if len(got) != 1 || got[0].State != StateSkipped || got[0].Stage != StageReset || got[0].Count != 3 {
+		t.Errorf("OfIntegration(finished) = %+v, want the leftover, skipped", got)
+	}
+}
+
 func TestOfBackfill(t *testing.T) {
 	for _, tt := range []struct {
 		name  string

@@ -5,11 +5,12 @@ package integration
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-github/v93/github"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -28,14 +29,14 @@ type fakeResetClient struct {
 	closed       []string
 	opened       []string
 	reopened     []string // secret-scanning reopens
-	failDelete   bool
+	deleteErr    error    // DeleteIssue's answer, when set
 	unauthorized bool
 	gone         bool // every call answers 404, as a deleted repository does
 }
 
 func (f *fakeResetClient) DeleteIssue(_ context.Context, repo ghclient.Repo, number int) error {
-	if f.failDelete {
-		return errors.New("boom")
+	if f.deleteErr != nil {
+		return f.deleteErr
 	}
 	if f.gone {
 		return notFoundErr(fmt.Sprintf("delete issue %s#%d", repo, number))
@@ -95,6 +96,40 @@ func newResetReconciler(
 	return r, c
 }
 
+// resetClock is the reset tests' time; tests move it.
+var resetClock = time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)
+
+// reset runs one reset pass for a request made at resetClock on integ (a
+// fresh test Integration when nil), and returns the Integration with its
+// status and the wait until the next pass (zero once finished).
+func reset(t *testing.T, r *IntegrationReconciler, integ *v1alpha1.Integration) (*v1alpha1.Integration, time.Duration) {
+	t.Helper()
+	if integ == nil {
+		integ = testIntegration()
+	}
+	if r.Now == nil {
+		r.Now = func() time.Time { return resetClock }
+	}
+	wait := r.consumeReset(t.Context(), integ, &v1alpha1.ActionRequest{By: "op", At: metav1.NewTime(resetClock)})
+	return integ, wait
+}
+
+// finished asserts the reset finished: no wait, the echo written.
+func finished(t *testing.T, integ *v1alpha1.Integration, wait time.Duration) {
+	t.Helper()
+	if wait != 0 || integ.Status.ResetAt == nil || integ.Status.Reset == nil || integ.Status.Reset.CompletedAt == nil {
+		t.Fatalf("reset wait %v, status %+v; want it finished and echoed", wait, integ.Status.Reset)
+	}
+}
+
+// resetDone runs one pass on a fresh Integration and asserts it finished.
+func resetDone(t *testing.T, r *IntegrationReconciler) *v1alpha1.Integration {
+	t.Helper()
+	integ, wait := reset(t, r, nil)
+	finished(t, integ, wait)
+	return integ
+}
+
 func TestRunReset(t *testing.T) {
 	tracked := projectable(v1alpha1.PhaseDismissed)
 	tracked.Status.Tracking = &v1alpha1.TrackingStatus{Integration: "gh", IssueNumber: 7}
@@ -110,8 +145,10 @@ func TestRunReset(t *testing.T) {
 		&v1alpha1.FindingRollup{Name: "total", Namespace: "patchy"},
 	)
 
-	if err := r.runReset(t.Context(), "patchy"); err != nil {
-		t.Fatalf("runReset() error = %v", err)
+	integ, wait := reset(t, r, nil)
+	finished(t, integ, wait)
+	if left := integ.Status.Reset.LeftOver; left != nil {
+		t.Errorf("left over = %+v, want nothing", left)
 	}
 
 	if want := []string{"acme/orders#7"}; !slices.Equal(fc.deleted, want) {
@@ -170,9 +207,7 @@ func TestRunResetReopensBySource(t *testing.T) {
 			}
 			fc := &fakeResetClient{}
 			r, _ := newResetReconciler(t, fc, integ, mixed.DeepCopy())
-			if err := r.runReset(t.Context(), "patchy"); err != nil {
-				t.Fatalf("runReset() error = %v", err)
-			}
+			resetDone(t, r)
 			if !slices.Equal(fc.opened, tt.wantOpened) {
 				t.Errorf("code-scanning reopens = %v, want %v", fc.opened, tt.wantOpened)
 			}
@@ -189,9 +224,7 @@ func TestRunResetClosesWhenDeleteUnauthorized(t *testing.T) {
 	fc := &fakeResetClient{unauthorized: true}
 	r, c := newResetReconciler(t, fc, testIntegration(), tracked)
 
-	if err := r.runReset(t.Context(), "patchy"); err != nil {
-		t.Fatalf("runReset() error = %v, want the close fallback to succeed", err)
-	}
+	resetDone(t, r)
 	if len(fc.deleted) != 0 {
 		t.Errorf("deleted issues = %v, want none", fc.deleted)
 	}
@@ -217,8 +250,10 @@ func TestRunResetIgnoresMissingForgeObjects(t *testing.T) {
 	fc := &fakeResetClient{gone: true}
 	r, c := newResetReconciler(t, fc, testIntegration(), tracked)
 
-	if err := r.runReset(t.Context(), "patchy"); err != nil {
-		t.Fatalf("runReset() error = %v, want the missing issue and alert ignored", err)
+	integ, wait := reset(t, r, nil)
+	finished(t, integ, wait)
+	if left := integ.Status.Reset.LeftOver; left != nil {
+		t.Errorf("left over = %+v, want the missing issue and alert counted as cleaned up", left)
 	}
 
 	var findings v1alpha1.FindingList
@@ -240,9 +275,7 @@ func TestRunResetIgnoresMissingRepository(t *testing.T) {
 		return nil, notFoundErr(fmt.Sprintf("resolve installation for %s", repo))
 	}
 
-	if err := r.runReset(t.Context(), "patchy"); err != nil {
-		t.Fatalf("runReset() error = %v, want the missing repository ignored", err)
-	}
+	resetDone(t, r)
 
 	var findings v1alpha1.FindingList
 	if err := c.List(t.Context(), &findings, client.InNamespace("patchy")); err != nil {
@@ -253,23 +286,118 @@ func TestRunResetIgnoresMissingRepository(t *testing.T) {
 	}
 }
 
-func TestRunResetKeepsStateOnForgeFailure(t *testing.T) {
+// A temporary failure keeps the Findings (they carry the issue numbers a
+// retry needs) and retries the whole cleanup with backoff, until the retry
+// window, counted from the first pass, closes; then the reset finishes and
+// reports the issue as left over.
+func TestResetRetriesATemporaryFailureThenLeavesItOver(t *testing.T) {
 	tracked := projectable(v1alpha1.PhaseDismissed)
 	tracked.Status.Tracking = &v1alpha1.TrackingStatus{Integration: "gh", IssueNumber: 7}
-	fc := &fakeResetClient{failDelete: true}
+	fc := &fakeResetClient{deleteErr: ghStatus(http.StatusBadGateway, "/repos/acme/orders/issues/7", "Bad Gateway")}
 	r, c := newResetReconciler(t, fc, testIntegration(), tracked)
-
-	if err := r.runReset(t.Context(), "patchy"); err == nil {
-		t.Fatal("runReset() = nil, want the forge failure surfaced")
+	r.ForgeRetry.Window = time.Hour
+	countFindings := func() int {
+		var findings v1alpha1.FindingList
+		if err := c.List(t.Context(), &findings, client.InNamespace("patchy")); err != nil {
+			t.Fatalf("list findings: %v", err)
+		}
+		return len(findings.Items)
 	}
 
-	// The Findings carry the issue numbers a retry needs; they must survive.
-	var findings v1alpha1.FindingList
-	if err := c.List(t.Context(), &findings, client.InNamespace("patchy")); err != nil {
-		t.Fatalf("list findings: %v", err)
+	integ, wait := reset(t, r, nil)
+	st := integ.Status.Reset
+	if wait != 30*time.Second || st.Attempts != 1 || st.CompletedAt != nil || integ.Status.ResetAt != nil {
+		t.Fatalf("first pass: wait %v, status %+v; want a retry in 30s, not echoed", wait, st)
 	}
-	if len(findings.Items) != 1 {
-		t.Errorf("findings = %d after failed reset, want 1 (kept for retry)", len(findings.Items))
+	if len(st.Retrying) != 1 || st.Retrying[0].Operation != v1alpha1.ForgeOpDeleteIssue ||
+		st.Retrying[0].Samples[0] != "acme/orders#7" || st.Retrying[0].Reason != v1alpha1.ForgeReasonUnavailable {
+		t.Errorf("retrying = %+v, want the issue's temporary failure", st.Retrying)
+	}
+	if n := countFindings(); n != 1 {
+		t.Errorf("findings = %d after a retried pass, want 1 (kept for retry)", n)
+	}
+
+	// Woken early, the reset waits for its own schedule.
+	if _, wait := reset(t, r, integ); wait != 30*time.Second || integ.Status.Reset.Attempts != 1 {
+		t.Errorf("early wake: wait %v, attempts %d; want no pass", wait, integ.Status.Reset.Attempts)
+	}
+
+	// Past the window, counted from the first pass, the reset finishes.
+	r.Now = func() time.Time { return resetClock.Add(time.Hour) }
+	integ, wait = reset(t, r, integ)
+	finished(t, integ, wait)
+	left := integ.Status.Reset.LeftOver
+	if len(left) != 1 || left[0].Count != 1 || left[0].Permanent || !strings.Contains(left[0].Hint, "by hand") {
+		t.Errorf("left over = %+v, want the issue with the by-hand hint", left)
+	}
+	if integ.Status.Reset.Retrying != nil || integ.Status.Reset.Attempts != 2 {
+		t.Errorf("status = %+v, want two passes and nothing retrying", integ.Status.Reset)
+	}
+	if n := countFindings(); n != 0 {
+		t.Errorf("findings = %d after the reset finished, want 0", n)
+	}
+}
+
+// A permanent failure does not hold the reset: it finishes at once and
+// reports the leftover, with a Warning event.
+func TestResetLeavesAPermanentFailureOver(t *testing.T) {
+	tracked := projectable(v1alpha1.PhaseDismissed)
+	tracked.Status.Tracking = &v1alpha1.TrackingStatus{Integration: "gh", IssueNumber: 7}
+	fc := &fakeResetClient{deleteErr: ghStatus(http.StatusForbidden, "/repos/acme/orders/issues/7",
+		"Resource not accessible by integration")}
+	r, _ := newResetReconciler(t, fc, testIntegration(), tracked)
+	events := &fakeEvents{}
+	r.Events = events
+
+	integ, wait := reset(t, r, nil)
+	finished(t, integ, wait)
+	left := integ.Status.Reset.LeftOver
+	if len(left) != 1 || left[0].Reason != v1alpha1.ForgeReasonForbidden || !left[0].Permanent ||
+		integ.Status.Reset.Attempts != 1 {
+		t.Errorf("left over = %+v, want the refused delete after one pass", left)
+	}
+	if len(events.notes) != 1 || !strings.Contains(events.notes[0], "left 1 objects behind") {
+		t.Errorf("events = %q, want one Warning", events.notes)
+	}
+}
+
+// A rate limit holds the reset until it lifts without spending an attempt.
+func TestResetWaitsOutARateLimit(t *testing.T) {
+	tracked := projectable(v1alpha1.PhaseDismissed)
+	tracked.Status.Tracking = &v1alpha1.TrackingStatus{Integration: "gh", IssueNumber: 7}
+	until := resetClock.Add(10 * time.Minute)
+	fc := &fakeResetClient{deleteErr: &ghclient.RateLimitedError{Until: until, Reason: ghclient.ReasonSecondary}}
+	r, _ := newResetReconciler(t, fc, testIntegration(), tracked)
+
+	integ, wait := reset(t, r, nil)
+	st := integ.Status.Reset
+	if wait < 10*time.Minute || wait > 11*time.Minute || st.Attempts != 0 || st.RateLimit == nil ||
+		st.CompletedAt != nil {
+		t.Fatalf("wait %v, status %+v; want a held reset with no attempt spent", wait, st)
+	}
+
+	fc.deleteErr = nil
+	r.Now = func() time.Time { return until.Add(time.Minute) }
+	integ, wait = reset(t, r, integ)
+	finished(t, integ, wait)
+	if integ.Status.Reset.RateLimit != nil || integ.Status.Reset.Attempts != 1 {
+		t.Errorf("status = %+v, want the hold cleared after one pass", integ.Status.Reset)
+	}
+}
+
+// A new request starts a fresh record: its own window and attempts.
+func TestResetNewRequestStartsAfresh(t *testing.T) {
+	r, _ := newResetReconciler(t, &fakeResetClient{}, testIntegration())
+	integ, wait := reset(t, r, nil)
+	finished(t, integ, wait)
+
+	resetClock = resetClock.Add(time.Hour)
+	t.Cleanup(func() { resetClock = resetClock.Add(-time.Hour) })
+	r.Now = func() time.Time { return resetClock }
+	integ, wait = reset(t, r, integ)
+	finished(t, integ, wait)
+	if st := integ.Status.Reset; st.Attempts != 1 || !st.StartedAt.Time.Equal(resetClock) {
+		t.Errorf("status = %+v, want a fresh record for the new request", st)
 	}
 }
 
@@ -279,15 +407,12 @@ func TestConsumeResetDropsDedupAndEchoes(t *testing.T) {
 	dropped := false
 	r.ResetDedup = func() { dropped = true }
 
-	integ := testIntegration()
-	at := metav1.Now()
-	if err := r.consumeReset(t.Context(), integ, &v1alpha1.ActionRequest{By: "op", At: at}); err != nil {
-		t.Fatalf("consumeReset() error = %v", err)
-	}
+	integ, wait := reset(t, r, nil)
+	finished(t, integ, wait)
 	if !dropped {
 		t.Error("dedup window not dropped")
 	}
-	if integ.Status.ResetAt == nil || !integ.Status.ResetAt.Equal(&at) {
+	if !integ.Status.ResetAt.Time.Equal(resetClock) {
 		t.Errorf("status.resetAt = %v, want the request echoed", integ.Status.ResetAt)
 	}
 }

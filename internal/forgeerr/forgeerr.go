@@ -58,7 +58,9 @@ type Policy struct {
 	Window time.Duration
 }
 
-func (p Policy) window() time.Duration {
+// RetryWindow is how long a temporary failure is retried: Window, or
+// DefaultWindow when it is unset.
+func (p Policy) RetryWindow() time.Duration {
 	if p.Window <= 0 {
 		return DefaultWindow
 	}
@@ -89,7 +91,7 @@ func (p Policy) Record(prev *v1alpha1.ForgeError, operation string, f Failure, n
 		e.Attempts = prev.Attempts + 1
 		e.FirstFailedAt = prev.FirstFailedAt
 	}
-	timedOut := now.Sub(e.FirstFailedAt.Time) >= p.window()
+	timedOut := now.Sub(e.FirstFailedAt.Time) >= p.RetryWindow()
 	if f.Permanent || timedOut {
 		e.StalledAt = &t
 	} else {

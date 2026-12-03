@@ -15,6 +15,10 @@ because nothing is cloned. The repository arrives as a tarball from the source-c
 - The Job pins the tarball's sha256 digest.
 - The init container checks the digest before it extracts the tarball and builds the local git base.
 
+The local git base commits every file in the tarball, including tracked files that match a `.gitignore` rule, so the
+agent's workspace behaves like a clone of the pinned commit. A fix to such a file stages with `git add <path>` as usual.
+A new file that `.gitignore` excludes still needs `-f`, and the remediation prompt tells the agent not to force-add one.
+
 The claude and codex runners hold no model key either. The broker adds or signs the model credential on the way out. The
 pod authenticates to the broker with an audience-bound projected ServiceAccount token. That token **identifies the pod
 but grants nothing by itself**: it names the pod to the broker, and nothing else accepts it. If an attacker steals it,

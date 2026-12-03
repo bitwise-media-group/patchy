@@ -82,12 +82,28 @@ const DefaultBrokerAudience = "patchy-egress-broker"
 // runAsUser is the fixed non-root UID (distroless "nonroot").
 const runAsUser = 65532
 
+// baseCommitScript commits the extracted tarball as the synthetic base, run
+// from the repository root. The tarball holds exactly the tree tracked at
+// PATCHY_BASE_SHA, so the base must hold all of it: --force stops .gitignore
+// (and any other exclude source) from leaving out a file that is tracked
+// upstream but matches an ignore rule. Without it such a file is on disk but
+// untracked locally, so the agent can edit it but commit.sh cannot stage it
+// (git add refuses an ignored path), and `git commit -a` silently drops it.
+// With it the workspace behaves like a clone: tracked files stage by path
+// whatever the ignore rules say, and new files that match one still need -f.
+const baseCommitScript = `git init -q
+git add -A --force
+git -c user.name=patchy -c user.email=patchy@invalid commit -qm "base $PATCHY_BASE_SHA"
+git checkout -q --detach HEAD
+`
+
 // prepareScript is the init container's shell: a credential-less fetch of
 // the SHA-pinned tree tarball from source-controller's artifact server
-// (digest-verified end to end), followed by a synthetic git base commit.
-// The agent's commit/diff flow needs a local base, and diffs against the
-// synthetic commit are identical to diffs against the real remote SHA the
-// controller pushes on. No forge credential exists anywhere in the pod.
+// (digest-verified end to end), followed by a synthetic git base commit
+// (baseCommitScript). The agent's commit/diff flow needs a local base, and
+// diffs against the synthetic commit are identical to diffs against the
+// real remote SHA the controller pushes on. No forge credential exists
+// anywhere in the pod.
 const prepareScript = `set -eu
 mkdir -p /workspace/repo
 cd /workspace/repo
@@ -95,11 +111,7 @@ curl -fsSL --retry 5 --retry-all-errors "$PATCHY_ARTIFACT_URL" -o /tmp/src.tar.g
 echo "$PATCHY_ARTIFACT_DIGEST  /tmp/src.tar.gz" | sha256sum -c - >/dev/null
 tar -xzf /tmp/src.tar.gz --strip-components=1
 rm -f /tmp/src.tar.gz
-git init -q
-git add -A
-git -c user.name=patchy -c user.email=patchy@invalid commit -qm "base $PATCHY_BASE_SHA"
-git checkout -q --detach HEAD
-mkdir -p /workspace/input
+` + baseCommitScript + `mkdir -p /workspace/input
 cp /patchy/input/issue.md /workspace/input/issue.md
 if [ -f /patchy/input/investigation.md ]; then
   cp /patchy/input/investigation.md /workspace/input/investigation.md

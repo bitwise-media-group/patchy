@@ -53,4 +53,7 @@ why it did not work. This report is posted verbatim to the tracking issue and th
 - It may only stage and commit: `git add <specific paths>` followed by `git commit -m "<message>"` (one or more
   commit groups). Use a [Conventional Commits](https://www.conventionalcommits.org) message, for example
   `fix(security): sanitize user input in render path`.
+- Every file the repository already contains is tracked, even one that matches a `.gitignore` rule, so `git add
+  <path>` stages your edit to it. Do not force-add (`git add -f`) a new file that `.gitignore` excludes: ignored files
+  are build output or local state, and do not belong in the fix.
 - No other commands: no push, no branch/checkout/config/remote/network operations, and nothing that changes files.

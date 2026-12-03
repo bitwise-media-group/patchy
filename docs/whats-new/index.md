@@ -62,6 +62,17 @@ no longer hides what the run did and what it cost.
 ![A remediation waiting for a GitHub rate limit](../assets/images/whats-new/0.16.2/remediation-rate-limited.jpg#only-dark)
 ![A remediation waiting for a GitHub rate limit](../assets/images/whats-new/0.16.2/remediation-rate-limited-light.jpg#only-light)
 
+## Fixes to files your .gitignore matches reach the pull request
+
+Many repositories track a few files that also match a broad `.gitignore` rule, such as a checked-in `index.js` under
+a root `*.js` rule. Git ignores those rules for files it already tracks, but patchy's agent workspace did not. The
+workspace was rebuilt from the repository tarball with a plain `git add -A`, which left such files out of its base
+commit. The agent could read and fix them, but its commit was refused, and every attempt failed with `commit_failed`.
+
+Now the workspace's base commit holds every file in the tarball, so it matches the pinned commit exactly, and a fix to
+a tracked file stages and commits like it would in a clone. A new file that `.gitignore` excludes still stays out of
+the fix: the remediation prompt tells the agent not to force-add one. See [Isolation](../concepts/isolation.md).
+
 ## Upgrading
 
 - The integration-controller now records events through the `events.k8s.io` API, as the job controllers already do. The

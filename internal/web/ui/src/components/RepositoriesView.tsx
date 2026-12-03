@@ -41,6 +41,7 @@ import {
   backfillMode,
   backfillOpen,
   backfillOutcomeMessage,
+  backfillNotable,
   backfillState,
   filterImportable,
   githubProfileHref,
@@ -739,11 +740,12 @@ function RepositoryRow({
   const detailsId = `why-${slug}`;
   const backfillId = `backfill-${slug}`;
   const bf = summary?.backfill;
-  const state = bf ? backfillState(bf, ago) : null;
+  const state = bf ? backfillState(bf, ago, name) : null;
+  const notable = state && backfillNotable(state) ? state : null;
   // A row on the track has no room for the backfill inline: its name
   // carries a toggle (the request's state, when there is one) that opens
   // the control under the row.
-  const toggle = findings > 0 && (backfill.mode !== "none" || (state && state.phase !== "Complete"));
+  const toggle = findings > 0 && (backfill.mode !== "none" || !!notable);
 
   return (
     <li class={`${ROW_GRID} group px-5 py-2 hover:bg-[color-mix(in_oklab,var(--patchy-green)_4%,var(--patchy-surface))] max-md:py-3`}>
@@ -767,13 +769,13 @@ function RepositoryRow({
                 <button
                   type="button"
                   class={`cursor-pointer border-0 bg-transparent p-0 text-[12.5px] underline decoration-line-3 underline-offset-4 hover:text-fg hover:decoration-current ${
-                    state && state.phase !== "Complete" ? STATE_TEXT[state.tone] : "text-muted"
+                    notable ? STATE_TEXT[notable.tone] : "text-muted"
                   }`}
                   aria-expanded={showBackfill}
                   aria-controls={backfillId}
                   onClick={() => setShowBackfill((o) => !o)}
                 >
-                  {state && state.phase !== "Complete" ? state.label : "Backfill"}
+                  {notable ? notable.label : "Backfill"}
                 </button>
               ) : null}
             </span>
@@ -846,7 +848,7 @@ function RepositoryRow({
         >
           {state ? (
             <>
-              {state.phase !== "Complete" ? <Pill tone={state.tone}>{state.label}</Pill> : null}
+              {notable ? <Pill tone={notable.tone}>{notable.label}</Pill> : null}
               <span class="max-w-[72ch]">{state.text}</span>
             </>
           ) : (
@@ -977,7 +979,7 @@ function QuietStatus({
   why: ComponentChildren;
 }) {
   const bf = summary?.backfill;
-  const state = bf ? backfillState(bf, ago) : null;
+  const state = bf ? backfillState(bf, ago, name) : null;
   const unreadable = !!access && !access.skipped && !access.backfillIntegration;
 
   const forge = access && !access.skipped ? forgeBadge(access.forge) : null;
@@ -993,11 +995,11 @@ function QuietStatus({
     </span>
   );
 
-  if (state && state.phase !== "Complete") {
+  if (state && backfillNotable(state)) {
     return (
       <>
         <Pill tone={state.tone}>{state.label}</Pill>
-        <span class="min-w-0 text-muted" title={state.phase === "Failed" ? state.text : undefined}>
+        <span class="min-w-0 text-muted" title={state.phase === "Failed" || state.skipped ? state.text : undefined}>
           {state.text}
         </span>
         {forgeNote}

@@ -107,3 +107,19 @@ func TestOfBackfill(t *testing.T) {
 		})
 	}
 }
+
+// A walk that skipped repositories reports them after its own error.
+func TestOfBackfillSkipped(t *testing.T) {
+	b := &v1alpha1.BackfillRequest{}
+	b.Status.Phase, b.Status.Error = v1alpha1.BackfillFailed, "could not list the alerts of any repository"
+	b.Status.Skipped = []v1alpha1.ForgeErrorSummary{{
+		Operation: v1alpha1.ForgeOpListAlerts, Reason: v1alpha1.ForgeReasonNotFound, Permanent: true,
+		Count: 1, FirstFailedAt: t0, LastFailedAt: t0, Samples: []string{"acme/gone"},
+	}}
+	got := OfBackfill(b)
+	if len(got) != 2 || got[0].State != StateStopped || got[1].State != StateSkipped ||
+		got[1].Title != "Couldn't list the alerts of 1 repository: the forge could not find it" ||
+		got[1].Objects[0] != "acme/gone" {
+		t.Errorf("OfBackfill() = %+v, want the failure, then the skipped repository", got)
+	}
+}

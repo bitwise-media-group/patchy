@@ -104,6 +104,19 @@ one record per object. Status holds a summary instead: one entry per operation a
 the first message, and up to ten of their names. It stays the same size at fifteen thousand repositories as at fifteen.
 The controller still logs one line per object, and records one `ForgeError` warning event per kind of failure.
 
-| Work                      | Recorded on                                 | What happens                                         |
-| ------------------------- | ------------------------------------------- | ---------------------------------------------------- |
-| the failed-delivery sweep | the Integration (`status.redelivery.error`) | the sweep runs again at the Integration's next check |
+| Work                                     | Recorded on                                 | What happens                                                                                    |
+| ---------------------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| the failed-delivery sweep                | the Integration (`status.redelivery.error`) | the sweep runs again at the Integration's next check                                            |
+| a backfill listing a repository's alerts | the BackfillRequest (`status.skipped`)      | a permanent failure skips the repository and the walk goes on; a temporary one retries the walk |
+
+### Backfills
+
+A backfill walks many repositories, and one it cannot list no longer stops the rest. When GitHub refuses a repository's
+listing for a reason retrying cannot fix (the App lacks `security events: read` or `secret scanning alerts: read`, the
+repository is gone, scanning is turned off), the walk skips it and carries on. The request completes with what it could
+list, and `status.skipped` says what it skipped and why; the status page shows it amber. A request that names exact
+repositories and could list none of them fails instead.
+
+A temporary failure (a `5xx`, a timeout) ends the walk, which is retried whole with backoff, up to five walks. A rate
+limit holds the request until it lifts without spending a walk. A refused credential (`Unauthorized`) fails the request
+at once. Fix the cause, then request the backfill again.

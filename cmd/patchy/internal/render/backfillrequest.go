@@ -51,6 +51,9 @@ func BackfillRequestDetail(d *printer.Doc, b *v1alpha1.BackfillRequest, now time
 	if b.Status.Truncated {
 		d.Field("Truncated", "yes: the walk hit the page budget; request again with a narrower --repo prefix")
 	}
+	if rl := b.Status.RateLimit; rl != nil {
+		d.Fieldf("Rate limited", "waiting for the GitHub %s rate limit until %s", rl.Reason, Timestamp(&rl.Until, now))
+	}
 	Problems(d, problem.OfBackfill(b), now, "file the backfill again")
 }
 
@@ -80,6 +83,9 @@ func BackfillOutcome(b *v1alpha1.BackfillRequest) string {
 		return ""
 	}
 	s := fmt.Sprintf("%d listed, %d ingested", st.Listed, st.Ingested)
+	if st.SkippedRepositories > 0 {
+		s += fmt.Sprintf(", %d repositories skipped", st.SkippedRepositories)
+	}
 	if st.Truncated {
 		s += " (truncated)"
 	}

@@ -152,6 +152,10 @@ Now they are reported like a finding's problems, in the same note and the same w
 - **Bounded at any size.** When a request fails for many objects at once, status keeps one summary per kind of failure
   (how many, the first message, and up to ten of the names), never one entry per object, so it stays small at fifteen
   thousand repositories.
+- **One repository no longer stops a backfill.** A repository GitHub would not list (a missing App permission, a deleted
+  repository) used to fail the whole walk, and the retries spent their attempts on the same refusal. Now the backfill
+  skips it, lists the rest, and reports what it skipped on the request, the Integration's card and the repository's row.
+  A rate limit is waited out without spending an attempt.
 
 See [Forge errors](../operate/forge-errors.md#outside-a-finding).
 

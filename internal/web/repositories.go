@@ -128,6 +128,10 @@ type RepositoryBackfill struct {
 	Listed    int32  `json:"listed,omitempty"`
 	Ingested  int32  `json:"ingested,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// Problems is what went wrong with the request's walk, the
+	// repositories it skipped included (they may not be this one: the
+	// samples name at most ten).
+	Problems []Problem `json:"problems,omitempty"`
 }
 
 // RepositoryAccessPayload is the payload behind GET
@@ -339,6 +343,7 @@ func repositoryBackfill(reqs []v1alpha1.BackfillRequest, repo string) *Repositor
 	}
 	if !out.Pending || best.Status.Attempts > 0 {
 		out.LastRunAt, out.Listed, out.Ingested, out.Error = w.LastRunAt, w.Listed, w.Ingested, w.Error
+		out.Problems = w.Problems
 	}
 	return out
 }

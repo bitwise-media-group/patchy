@@ -68,6 +68,16 @@ func TestBackfill(t *testing.T) {
 	second := createBackfillRequest(t, cl, "github", "op@acme.test", "acme/shop")
 	backfillCheckRepeat(t, cl, second)
 
+	// A repository the credential may not list is skipped, and the rest of
+	// the walk goes on (#762).
+	gh.ForbidAlerts("acme", "locked")
+	skipping := createBackfillRequest(t, cl, "github", "op@acme.test", "acme/shop", "acme/locked")
+	st := waitBackfillPhase(t, cl, skipping, v1alpha1.BackfillComplete)
+	if st.Listed != 3 || st.SkippedRepositories != 1 || len(st.Skipped) != 1 ||
+		st.Skipped[0].Reason != v1alpha1.ForgeReasonForbidden || st.Skipped[0].Samples[0] != "acme/locked" {
+		t.Errorf("skipping request status = %+v, want acme/shop listed and acme/locked skipped as Forbidden", st)
+	}
+
 	// A request naming an Integration that does not exist fails for good
 	// rather than retrying.
 	orphan := createBackfillRequest(t, cl, "no-such-integration", "op@acme.test", "acme/shop")
@@ -76,7 +86,7 @@ func TestBackfill(t *testing.T) {
 	}
 
 	// Finished requests are deleted once the TTL has passed.
-	for _, name := range []string{first, second, orphan} {
+	for _, name := range []string{first, second, skipping, orphan} {
 		eventually(t, "backfill request "+name+" to expire", func() bool {
 			var bfr v1alpha1.BackfillRequest
 			err := cl.client.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, &bfr)

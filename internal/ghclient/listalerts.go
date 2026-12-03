@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/google/go-github/v93/github"
 )
@@ -78,6 +79,27 @@ func (c *Client) ListRepoAlerts(
 	}
 }
 
+// RepoErrorFunc decides whether a walk carries on past one repository's
+// failed listing: true skips the repository (the caller records why), false
+// ends the walk with the error. For an organization's org-wide listing,
+// repo carries the owner alone (its String is "owner/"). A rate limit
+// (LimitOf) never reaches it: the walk always ends there, so the caller
+// waits for the limit to lift rather than skipping what it would have
+// listed.
+type RepoErrorFunc func(repo Repo, err error) (skip bool)
+
+// skipRepo reports whether the walk skips repo after err: never for a rate
+// limit, otherwise as onErr says (nil skips nothing).
+func skipRepo(onErr RepoErrorFunc, repo Repo, err error) bool {
+	if onErr == nil {
+		return false
+	}
+	if _, limited := LimitOf(err, time.Now()); limited {
+		return false
+	}
+	return onErr(repo, err)
+}
+
 // repoPageCap bounds one InstallationRepos walk (100 repositories per
 // page, so 20K repositories). The same truncation discipline as the alert
 // budget: a repository inventory that exceeds it reports itself
@@ -104,6 +126,9 @@ type AppAlertEnumerator struct {
 	App *App
 	// MaxAlerts bounds the walk; <= 0 means DefaultMaxAlerts.
 	MaxAlerts int
+	// OnRepoError decides whether one repository's (or one organization's)
+	// failed listing is skipped; nil ends the walk on the first failure.
+	OnRepoError RepoErrorFunc
 }
 
 // Enumerate implements the backfill enumeration over the App's
@@ -113,7 +138,7 @@ type AppAlertEnumerator struct {
 func (e *AppAlertEnumerator) Enumerate(
 	ctx context.Context, repos []string, yield func(Repo, *Alert) bool,
 ) (complete bool, err error) {
-	return appWalk(ctx, e.App, e.MaxAlerts, repos, codeScanningLists, yield)
+	return appWalk(ctx, e.App, e.MaxAlerts, repos, codeScanningLists, e.OnRepoError, yield)
 }
 
 // alertLists are one alert family's two listings: organization-wide and
@@ -133,7 +158,8 @@ var codeScanningLists = alertLists[*Alert]{
 // appWalk is the App enumeration (AppAlertEnumerator's contract) over one
 // alert family.
 func appWalk[A any](
-	ctx context.Context, app *App, maxAlerts int, repos []string, lists alertLists[A], yield func(Repo, A) bool,
+	ctx context.Context, app *App, maxAlerts int, repos []string, lists alertLists[A], onErr RepoErrorFunc,
+	yield func(Repo, A) bool,
 ) (complete bool, err error) {
 	accounts, err := app.InstallationAccounts(ctx)
 	if err != nil {
@@ -158,11 +184,16 @@ func appWalk[A any](
 		var c bool
 		switch {
 		case len(entries) > 0 && !hasBareOwner(entries):
-			c, err = listMatchingRepos(ctx, acct.Client, entries, lists, metered)
+			c, err = listMatchingRepos(ctx, acct.Client, entries, lists, onErr, metered)
 		case acct.Org:
 			c, err = lists.org(acct.Client, ctx, acct.Account, metered)
+			if err != nil && skipRepo(onErr, Repo{Owner: acct.Account}, err) {
+				// The organization's listing was refused: skip the owner, as
+				// a repository listing would be skipped, and carry on.
+				c, err = true, nil
+			}
 		default:
-			c, err = listMatchingRepos(ctx, acct.Client, nil, lists, metered)
+			c, err = listMatchingRepos(ctx, acct.Client, nil, lists, onErr, metered)
 		}
 		if err != nil {
 			return false, err
@@ -179,7 +210,8 @@ func appWalk[A any](
 // when entries is empty). This walk's cost scales with repository count
 // rather than alert count.
 func listMatchingRepos[A any](
-	ctx context.Context, c *Client, entries []string, lists alertLists[A], yield func(Repo, A) bool,
+	ctx context.Context, c *Client, entries []string, lists alertLists[A], onErr RepoErrorFunc,
+	yield func(Repo, A) bool,
 ) (complete bool, err error) {
 	repos, allRepos, err := c.InstallationRepos(ctx)
 	if err != nil {
@@ -191,6 +223,9 @@ func listMatchingRepos[A any](
 		}
 		c2, err := lists.repo(c, ctx, repo, func(a A) bool { return yield(repo, a) })
 		if err != nil {
+			if skipRepo(onErr, repo, err) {
+				continue
+			}
 			return false, err
 		}
 		if !c2 {
@@ -233,6 +268,9 @@ type PATAlertEnumerator struct {
 	Client *Client
 	// MaxAlerts bounds the walk; <= 0 means DefaultMaxAlerts.
 	MaxAlerts int
+	// OnRepoError decides whether one repository's failed listing is
+	// skipped; nil ends the walk on the first failure.
+	OnRepoError RepoErrorFunc
 }
 
 // Enumerate implements the backfill enumeration over the exact
@@ -241,13 +279,14 @@ type PATAlertEnumerator struct {
 func (e *PATAlertEnumerator) Enumerate(
 	ctx context.Context, repos []string, yield func(Repo, *Alert) bool,
 ) (complete bool, err error) {
-	return patWalk(ctx, e.Client, e.MaxAlerts, repos, codeScanningLists, yield)
+	return patWalk(ctx, e.Client, e.MaxAlerts, repos, codeScanningLists, e.OnRepoError, yield)
 }
 
 // patWalk is the PAT enumeration (PATAlertEnumerator's contract) over one
 // alert family.
 func patWalk[A any](
-	ctx context.Context, c *Client, maxAlerts int, repos []string, lists alertLists[A], yield func(Repo, A) bool,
+	ctx context.Context, c *Client, maxAlerts int, repos []string, lists alertLists[A], onErr RepoErrorFunc,
+	yield func(Repo, A) bool,
 ) (complete bool, err error) {
 	if len(repos) == 0 {
 		return false, errors.New(
@@ -274,6 +313,9 @@ func patWalk[A any](
 			return yield(repo, a)
 		})
 		if err != nil {
+			if skipRepo(onErr, repo, err) {
+				continue
+			}
 			return false, err
 		}
 		if !done {
@@ -346,13 +388,15 @@ type AppSecretAlertEnumerator struct {
 	App *App
 	// MaxAlerts bounds the walk; <= 0 means DefaultMaxAlerts.
 	MaxAlerts int
+	// OnRepoError is AppAlertEnumerator's.
+	OnRepoError RepoErrorFunc
 }
 
 // Enumerate walks the App's installations' open secret-scanning alerts.
 func (e *AppSecretAlertEnumerator) Enumerate(
 	ctx context.Context, repos []string, yield func(Repo, *SecretAlert) bool,
 ) (complete bool, err error) {
-	return appWalk(ctx, e.App, e.MaxAlerts, repos, secretScanningLists, yield)
+	return appWalk(ctx, e.App, e.MaxAlerts, repos, secretScanningLists, e.OnRepoError, yield)
 }
 
 // PATSecretAlertEnumerator is PATAlertEnumerator for open secret-scanning
@@ -361,13 +405,15 @@ type PATSecretAlertEnumerator struct {
 	Client *Client
 	// MaxAlerts bounds the walk; <= 0 means DefaultMaxAlerts.
 	MaxAlerts int
+	// OnRepoError is PATAlertEnumerator's.
+	OnRepoError RepoErrorFunc
 }
 
 // Enumerate walks the named repositories' open secret-scanning alerts.
 func (e *PATSecretAlertEnumerator) Enumerate(
 	ctx context.Context, repos []string, yield func(Repo, *SecretAlert) bool,
 ) (complete bool, err error) {
-	return patWalk(ctx, e.Client, e.MaxAlerts, repos, secretScanningLists, yield)
+	return patWalk(ctx, e.Client, e.MaxAlerts, repos, secretScanningLists, e.OnRepoError, yield)
 }
 
 // AlertKind names one alert family a repository's access is probed for.

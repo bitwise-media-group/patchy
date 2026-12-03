@@ -9,6 +9,7 @@ import type {
   ForgeAccess,
   GitHubLink,
   Phase,
+  Problem,
   RepositoriesPayload,
   RepositoryAccess,
   RepositoryBackfill,
@@ -254,11 +255,31 @@ export interface BackfillState {
   tone: "amber" | "seedling" | "green" | "red" | "soil";
   // The sentence beside the pill.
   text: string;
+  // A completed walk that could not list this repository: it reads like an
+  // unfinished request, not a clean backfill.
+  skipped?: boolean;
+}
+
+// backfillNotable reports a state worth showing in place of the row's quiet
+// status: an unfinished or refused request, or a walk that skipped the row.
+export function backfillNotable(st: BackfillState | null): boolean {
+  return !!st && (st.phase !== "Complete" || !!st.skipped);
+}
+
+// skippedHere finds the problem that names repo among a walk's skipped
+// repositories.
+function skippedHere(bf: RepositoryBackfill, repo?: string): Problem | undefined {
+  if (!repo) return undefined;
+  const name = repo.toLowerCase();
+  return bf.problems?.find(
+    (p) => p.state === "skipped" && p.stage === "backfill" && p.objects?.some((o) => o.toLowerCase() === name),
+  );
 }
 
 // backfillState is the pill and sentence a row's latest request reads as.
-// ago renders a past time ("2h ago").
-export function backfillState(bf: RepositoryBackfill, ago: (iso: string) => string): BackfillState {
+// ago renders a past time ("2h ago"); repo is the row's repository, so a
+// walk that skipped it says so instead of reporting no open alerts.
+export function backfillState(bf: RepositoryBackfill, ago: (iso: string) => string, repo?: string): BackfillState {
   const phase = backfillPhase(bf);
   const when = bf.requestedAt ? ` ${ago(bf.requestedAt)}` : "";
   const by = bf.requestedBy ? ` by ${bf.requestedBy}` : "";
@@ -288,6 +309,16 @@ export function backfillState(bf: RepositoryBackfill, ago: (iso: string) => stri
       };
     default: {
       const ran = bf.lastRunAt ? ` ${ago(bf.lastRunAt)}` : "";
+      const skip = skippedHere(bf, repo);
+      if (skip) {
+        return {
+          phase,
+          label: "Backfill skipped",
+          tone: "amber",
+          skipped: true,
+          text: `The backfill on ${bf.integration}${ran} couldn't list its alerts (${skip.code ?? "refused"}). ${skip.hint ?? ""}`.trim(),
+        };
+      }
       const counts =
         (bf.ingested ?? 0) > 0
           ? `listed ${bf.listed ?? 0} open alert${bf.listed === 1 ? "" : "s"}, ingested ${bf.ingested}.`

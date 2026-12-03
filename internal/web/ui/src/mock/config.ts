@@ -49,6 +49,25 @@ const config: ConfigDataset = {
         requestedAt: "2026-07-20T16:01:30Z",
       },
       backfillSupported: true,
+      // The latest walk skipped the repositories the App may not list, and
+      // listed the rest (#762).
+      problems: [
+        {
+          kind: "forge",
+          state: "skipped",
+          stage: "backfill",
+          operation: "list the alerts",
+          title: "Couldn't list the alerts of 14 repositories: patchy lacks the permission",
+          code: "Forbidden",
+          message: "GET /repos/acme/payments-ledger/code-scanning/alerts: 403 Resource not accessible by integration",
+          hint:
+            "The forge did not allow patchy to list the alerts. Grant the App read access to the alerts (security events: " +
+            "read for code scanning, secret scanning alerts: read for secret scanning), then request the backfill again.",
+          since: "2026-07-20T16:02:00Z",
+          count: 14,
+          objects: ["acme/payments-ledger", "acme/payments-api", "acme/ledger-batch"],
+        },
+      ],
     },
     {
       name: "gcp",

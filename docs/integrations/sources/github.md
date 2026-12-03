@@ -210,8 +210,8 @@ idempotent, so alerts that already have findings fold into them.
 
 Each backfill is its own object, a `BackfillRequest` (short name `bfr`). File one from the status page's configuration
 or repositories view, with `patchy backfill <integration>`, or directly. The integration-controller walks the requests
-one at a time and writes the outcome on the request's status: `phase`, `attempts`, `listed`, `ingested`, `truncated` and
-`error`.
+one at a time and writes the outcome on the request's status: `phase`, `attempts`, `listed`, `ingested`, `truncated`,
+`skipped` and `error`.
 
 ```yaml
 apiVersion: patchy.bitwisemedia.uk/v1alpha1
@@ -245,13 +245,13 @@ The [admission policy](../../deployment/kustomize.md) `patchy-backfill-requests`
 
 ### Phases
 
-| Phase              | Meaning                                                                                                             |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `AwaitingApproval` | A requested backfill waiting for an operator's decision                                                             |
-| `Pending`          | Not walked yet, held (the Integration is suspended or not `Ready`), or the last walk failed and will retry          |
-| `Complete`         | The walk ran. `error` may still name the last alert that would not ingest                                           |
-| `Failed`           | It will never run: the Integration is gone or cannot list alerts, or five walks failed (retries back off 1m to 30m) |
-| `Denied`           | An operator denied it; `error` carries the reason                                                                   |
+| Phase              | Meaning                                                                                                                                                                                                   |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AwaitingApproval` | A requested backfill waiting for an operator's decision                                                                                                                                                   |
+| `Pending`          | Not walked yet, held (the Integration is suspended or not `Ready`), or the last walk failed and will retry                                                                                                |
+| `Complete`         | The walk ran. `skipped` names what it could not list, and `error` may name the last alert that would not ingest                                                                                           |
+| `Failed`           | It will never run: the Integration is gone or cannot list alerts, GitHub refused the credential, five walks failed (retries back off 1m to 30m), or it could list none of the exact repositories it names |
+| `Denied`           | An operator denied it; `error` carries the reason                                                                                                                                                         |
 
 A held request spends no attempt. Finished requests, and undecided ones, are deleted after the integration-controller's
 `--backfill-request-ttl` (default `168h`), counted from completion or, for an undecided one, from creation.
@@ -269,6 +269,15 @@ A held request spends no attempt. Finished requests, and undecided ones, are del
 - **The walk is bounded** (about 10K alerts per pass, plus a cap on the repository inventory). A pass that exceeds it
   sets `status.truncated`. File another request with a narrower prefix to cover the rest. There is no cursor to resume
   from.
+- **One repository never blocks the rest.** A repository GitHub refuses to list for a reason retrying cannot fix (the
+  App lacks the permission, the repository is gone, the feature is off) is skipped, and the walk carries on. So is an
+  organization whose org-wide listing is refused. The request records them in `status.skipped`: one entry per reason,
+  with how many repositories, GitHub's first message, what to change, and up to ten of their names
+  (`status.skippedRepositories` is the total). The status page shows them on the Integration's card and on the
+  repository's row, and the controller logs each one. A temporary failure (a `5xx`) still ends the walk, which is
+  retried whole. See [Forge errors](../../operate/forge-errors.md#outside-a-finding).
+- **A rate limit is waited out.** When GitHub reports one, the request stays `Pending` with `status.rateLimit` until it
+  lifts, and the wait spends no attempt.
 - **Only open alerts** are listed. Dismissed and fixed alerts are not backfilled.
 - The list API leaves out the rule-help markdown that a webhook-driven ingest fetches for each alert. So backfilled
   findings fall back to the rule description. A backfilled secret alert carries only its first detected location, where

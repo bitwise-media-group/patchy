@@ -46,6 +46,7 @@ export const DEMO_TRACKED = [
   "bitwise-media-group/patchy",
   "bitwise-media-group/billing-proxy",
   "bitwise-media-group/brand-kit",
+  "bitwise-media-group/design-system",
   "bitwise-media-group/research-notebooks",
   "bitwise-media-group/infra-sandbox",
   "bitwise-media-group/legacy-cms",
@@ -146,12 +147,31 @@ let requests: BackfillRequest[] = [
     integration: "gh",
     requestedBy: "op@acme.test",
     requestedAt: iso(3 * HOUR),
-    repositories: ["bitwise-media-group/brand-kit"],
+    repositories: ["bitwise-media-group/brand-kit", "bitwise-media-group/design-system"],
     via: "backfill",
     phase: "Complete",
     attempts: 1,
     lastRunAt: iso(3 * HOUR - MIN),
     completedAt: iso(3 * HOUR - MIN),
+    // The App was never granted secret scanning on design-system: the walk
+    // skipped it and listed the rest (#762).
+    problems: [
+      {
+        kind: "forge",
+        state: "skipped",
+        stage: "backfill",
+        operation: "list the alerts",
+        title: "Couldn't list the alerts of 1 repository: patchy lacks the permission",
+        code: "Forbidden",
+        message: "GET /repos/bitwise-media-group/design-system/secret-scanning/alerts: 403 Resource not accessible by integration",
+        hint:
+          "The forge did not allow patchy to list the alerts. Grant the App read access to the alerts (security events: read " +
+          "for code scanning, secret scanning alerts: read for secret scanning), then request the backfill again.",
+        since: iso(3 * HOUR - MIN),
+        count: 1,
+        objects: ["bitwise-media-group/design-system"],
+      },
+    ],
   },
   {
     name: "backfill-m4c8d",
@@ -237,7 +257,13 @@ function repositoryBackfill(repo: string): RepositoryBackfill | undefined {
     ...(pending ? { pending } : {}),
     ...(best.decision?.reason ? { decisionReason: best.decision.reason } : {}),
     ...(!pending || (best.attempts ?? 0) > 0
-      ? { lastRunAt: best.lastRunAt, listed: best.listed, ingested: best.ingested, error: best.error }
+      ? {
+          lastRunAt: best.lastRunAt,
+          listed: best.listed,
+          ingested: best.ingested,
+          error: best.error,
+          ...(best.problems ? { problems: best.problems } : {}),
+        }
       : {}),
   };
 }

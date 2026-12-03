@@ -22,11 +22,13 @@ const (
 	// BackfillPending: not walked yet, or the last walk failed and will be
 	// retried (status.error says why).
 	BackfillPending BackfillRequestPhase = "Pending"
-	// BackfillComplete: the walk ran. status.error may still carry the last
-	// alert that failed to ingest.
+	// BackfillComplete: the walk ran. status.skipped lists the repositories
+	// it could not list, and status.error may still carry the last alert
+	// that failed to ingest.
 	BackfillComplete BackfillRequestPhase = "Complete"
 	// BackfillFailed: the request will never run (the Integration is gone or
-	// cannot list alerts), or its retries ran out.
+	// cannot list alerts, the credential was refused), its retries ran out,
+	// or it could list none of the repositories it named.
 	BackfillFailed BackfillRequestPhase = "Failed"
 	// BackfillDenied: an operator denied the request; it never runs.
 	BackfillDenied BackfillRequestPhase = "Denied"
@@ -172,6 +174,21 @@ type BackfillRequestStatus struct {
 	// why the request failed, or the last alert that would not ingest.
 	// +optional
 	Error string `json:"error,omitempty"`
+	// Skipped summarizes the repositories the walk could not list for a
+	// reason retrying cannot fix (the App lacks the permission, the
+	// repository is gone): one entry per operation and reason, with a count
+	// and a few sample names. The walk skipped them and listed the rest.
+	// +optional
+	// +kubebuilder:validation:MaxItems=32
+	Skipped []ForgeErrorSummary `json:"skipped,omitempty"`
+	// SkippedRepositories counts the distinct repositories (or, for a
+	// refused organization-wide listing, owners) the walk skipped.
+	// +optional
+	SkippedRepositories int32 `json:"skippedRepositories,omitempty"`
+	// RateLimit is set while the walk waits for a GitHub rate limit to
+	// lift; the wait spends no attempt. Cleared by the next walk.
+	// +optional
+	RateLimit *RateLimitHold `json:"rateLimit,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -181,6 +198,7 @@ type BackfillRequestStatus struct {
 // +kubebuilder:printcolumn:name="By",type=string,JSONPath=`.spec.requestedBy`
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="Ingested",type=integer,JSONPath=`.status.ingested`,priority=1
+// +kubebuilder:printcolumn:name="Skipped",type=integer,JSONPath=`.status.skippedRepositories`,priority=1
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
 // BackfillRequest asks one Integration for one bounded walk of the

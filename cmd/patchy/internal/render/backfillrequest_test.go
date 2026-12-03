@@ -75,6 +75,22 @@ func TestBackfillRequestDetail(t *testing.T) {
 			exclude: []string{"awaiting an operator"},
 		},
 		{
+			name: "a walk that skipped repositories names them and says why",
+			mutate: func(b *v1alpha1.BackfillRequest) {
+				b.Status = v1alpha1.BackfillRequestStatus{
+					Phase: v1alpha1.BackfillComplete, Attempts: 1, Listed: 9, Ingested: 9, SkippedRepositories: 12,
+					Skipped: []v1alpha1.ForgeErrorSummary{{
+						Operation: v1alpha1.ForgeOpListAlerts, Reason: v1alpha1.ForgeReasonForbidden, Count: 12,
+						Hint: "Grant the App read access to the alerts", Message: "403 Resource not accessible",
+						Samples: []string{"acme/api", "acme/web"},
+					}},
+				}
+			},
+			want: []string{"9 listed, 9 ingested, 12 repositories skipped",
+				"Problem: Couldn't list the alerts of 12 repositories: patchy lacks the permission",
+				"403 Resource not accessible", "Grant the App", "acme/api, acme/web and 10 more"},
+		},
+		{
 			name: "a maintained request names the GitHub identity",
 			mutate: func(b *v1alpha1.BackfillRequest) {
 				b.Spec.Via = v1alpha1.BackfillViaMaintained

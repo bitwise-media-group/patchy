@@ -34,6 +34,10 @@ spec:
       name: Ingested
       priority: 1
       type: integer
+    - jsonPath: .status.skippedRepositories
+      name: Skipped
+      priority: 1
+      type: integer
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -238,6 +242,117 @@ spec:
                 - Failed
                 - Denied
                 type: string
+              rateLimit:
+                description: |-
+                  RateLimit is set while the walk waits for a GitHub rate limit to
+                  lift; the wait spends no attempt. Cleared by the next walk.
+                properties:
+                  operation:
+                    description: |-
+                      Operation is what is waiting, as a verb phrase ("open the tracking
+                      issue", "open the pull request").
+                    type: string
+                  reason:
+                    description: |-
+                      Reason is the kind of limit: secondary (GitHub's content-creation
+                      limit), primary (the hourly request budget) or paced (the
+                      controller's own pacing of the requests that create content).
+                    enum:
+                    - secondary
+                    - primary
+                    - paced
+                    type: string
+                  until:
+                    description: Until is when the limit lifts and the controller
+                      retries.
+                    format: date-time
+                    type: string
+                required:
+                - reason
+                - until
+                type: object
+              skipped:
+                description: |-
+                  Skipped summarizes the repositories the walk could not list for a
+                  reason retrying cannot fix (the App lacks the permission, the
+                  repository is gone): one entry per operation and reason, with a count
+                  and a few sample names. The walk skipped them and listed the rest.
+                items:
+                  description: |-
+                    ForgeErrorSummary tallies one forge operation's failures for one reason
+                    across many objects: the repositories a backfill skipped, the issues and
+                    alerts a demo reset left behind. Status holds summaries, never one entry
+                    per object, so it stays bounded at any estate size: one entry per
+                    (operation, reason), a count, one sample message and a few sample object
+                    names. Every object still gets its own log line.
+                  properties:
+                    count:
+                      description: Count is how many objects failed this way.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    firstFailedAt:
+                      description: FirstFailedAt is the first failure the entry covers.
+                      format: date-time
+                      type: string
+                    hint:
+                      description: Hint says what an operator should change.
+                      maxLength: 1024
+                      type: string
+                    lastFailedAt:
+                      description: LastFailedAt is the latest.
+                      format: date-time
+                      type: string
+                    message:
+                      description: Message is the forge's own explanation of the first
+                        failure.
+                      maxLength: 512
+                      type: string
+                    operation:
+                      description: Operation is what failed, as a verb phrase ("list
+                        the alerts").
+                      type: string
+                    permanent:
+                      description: Permanent marks failures that retrying cannot fix
+                        by themselves.
+                      type: boolean
+                    reason:
+                      description: Reason classifies the failures.
+                      enum:
+                      - Unauthorized
+                      - Forbidden
+                      - NotInstalled
+                      - NotFound
+                      - Gone
+                      - Archived
+                      - RuleViolation
+                      - Invalid
+                      - Unavailable
+                      type: string
+                    samples:
+                      description: |-
+                        Samples names up to ten of the objects that failed ("acme/api",
+                        "acme/api#12", "acme/api alert 7").
+                      items:
+                        maxLength: 256
+                        type: string
+                      maxItems: 10
+                      type: array
+                  required:
+                  - count
+                  - firstFailedAt
+                  - lastFailedAt
+                  - operation
+                  - reason
+                  type: object
+                maxItems: 32
+                type: array
+              skippedRepositories:
+                description: |-
+                  SkippedRepositories counts the distinct repositories (or, for a
+                  refused organization-wide listing, owners) the walk skipped.
+                format: int32
+                type: integer
               truncated:
                 description: |-
                   Truncated marks a walk that hit the page budget before exhausting the

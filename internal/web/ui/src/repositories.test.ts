@@ -9,6 +9,7 @@ import {
   backfillOpen,
   backfillOutcomeMessage,
   backfillPhase,
+  backfillNotable,
   backfillState,
   filterImportable,
   findingsHrefFor,
@@ -24,7 +25,7 @@ import {
   neverSeen,
 } from "./repositories";
 import { formatIn } from "./format";
-import type { GitHubLink, RepositoriesPayload } from "./types";
+import type { GitHubLink, Problem, RepositoriesPayload } from "./types";
 import { selectionFromSearch } from "./filters";
 import { parseRoute } from "./router";
 import { PHASE_ORDER, TERMINAL_PHASES } from "./types";
@@ -228,6 +229,32 @@ describe("backfill state", () => {
     expect(backfillState({ ...base, phase: "Complete", lastRunAt: "x" }, ago).text).toBe(
       "Backfilled on gh 2h ago: it had no open alerts.",
     );
+  });
+
+  test("a walk that skipped this repository says so, not that it had no alerts", () => {
+    const skipped: Problem = {
+      kind: "forge",
+      state: "skipped",
+      stage: "backfill",
+      operation: "list the alerts",
+      title: "Couldn't list the alerts of 1 repository: patchy lacks the permission",
+      code: "Forbidden",
+      hint: "Grant the App read access to the alerts, then request the backfill again.",
+      count: 1,
+      objects: ["Acme/API"],
+    };
+    const bf = { ...base, phase: "Complete" as const, lastRunAt: "x", problems: [skipped] };
+    const st = backfillState(bf, ago, "acme/api");
+    expect(st.label).toBe("Backfill skipped");
+    expect(st.tone).toBe("amber");
+    expect(st.text).toBe(
+      "The backfill on gh 2h ago couldn't list its alerts (Forbidden). Grant the App read access to the alerts, then request the backfill again.",
+    );
+    expect(backfillNotable(st)).toBe(true);
+    // Another repository the same walk listed reads as a clean backfill.
+    const other = backfillState(bf, ago, "acme/web");
+    expect(other.text).toBe("Backfilled on gh 2h ago: it had no open alerts.");
+    expect(backfillNotable(other)).toBe(false);
   });
 
   test("failed shows the error", () => {

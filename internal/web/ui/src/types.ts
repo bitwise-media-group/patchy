@@ -774,6 +774,9 @@ export interface RepositoryBackfill {
   listed?: number;
   ingested?: number;
   error?: string;
+  // What went wrong with the request's walk, the repositories it skipped
+  // included (the samples name at most ten, so not necessarily this one).
+  problems?: Problem[];
 }
 
 // AccessStatus mirrors internal/repoaccess.Status.

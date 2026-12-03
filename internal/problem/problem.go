@@ -263,10 +263,16 @@ func OfIntegration(integ *v1alpha1.Integration) []Problem {
 }
 
 // OfBackfill lists what is wrong with a backfill request: why its walk
-// failed or is being retried, or the last alert that would not ingest. Nil
-// when nothing is.
+// failed or is being retried, or the last alert that would not ingest, then
+// the repositories it skipped. Nil when nothing is.
 func OfBackfill(b *v1alpha1.BackfillRequest) []Problem {
 	st := &b.Status
+	out := backfillError(st)
+	return append(out, Summaries(st.Skipped, StageBackfill)...)
+}
+
+// backfillError turns a backfill's status.error into a problem, by phase.
+func backfillError(st *v1alpha1.BackfillRequestStatus) []Problem {
 	if st.Error == "" {
 		return nil
 	}

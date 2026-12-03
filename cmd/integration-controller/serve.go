@@ -178,7 +178,8 @@ func serve(ctx context.Context, opts *cli.Options) error {
 	}
 	bf := &integration.BackfillReconciler{
 		Client: mgr.GetClient(), Creds: creds, Ingest: ingestor, Log: log,
-		TTL: opts.Duration("backfill-request-ttl"),
+		TTL:    opts.Duration("backfill-request-ttl"),
+		Events: mgr.GetEventRecorder("integration-controller"),
 	}
 	if err := bf.SetupWithManager(mgr); err != nil {
 		return err

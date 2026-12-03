@@ -19,17 +19,27 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
+	"github.com/bitwise-media-group/patchy/internal/ghclient"
 	"github.com/bitwise-media-group/patchy/internal/kube"
 	"github.com/bitwise-media-group/patchy/pkg/source"
 )
 
-// fakeLister yields canned findings and records its calls.
+// fakeLister yields canned findings and records its calls. repoErrs are
+// repositories whose listing fails first: each is offered to the walk's
+// skip decision, and one it does not skip ends the walk.
 type fakeLister struct {
 	findings []source.Finding
 	complete bool
 	err      error
+	repoErrs []repoErr
 	calls    int
 	repos    []string
+	onErr    ghclient.RepoErrorFunc
+}
+
+type repoErr struct {
+	repo ghclient.Repo
+	err  error
 }
 
 func (f *fakeLister) List(
@@ -37,6 +47,11 @@ func (f *fakeLister) List(
 ) (bool, error) {
 	f.calls++
 	f.repos = repos
+	for _, re := range f.repoErrs {
+		if _, limited := ghclient.LimitOf(re.err, testClock); limited || f.onErr == nil || !f.onErr(re.repo, re.err) {
+			return false, re.err
+		}
+	}
 	if f.err != nil {
 		return false, f.err
 	}
@@ -76,9 +91,14 @@ func newBackfillReconciler(
 		Client: c,
 		Now:    func() time.Time { return clock },
 		Ingest: &Ingestor{Client: c, Namespace: "patchy", Window: time.Hour},
-		ListerFor: func(context.Context, *v1alpha1.Integration) (source.Lister, bool, error) {
+		ListerFor: func(
+			_ context.Context, _ *v1alpha1.Integration, onErr ghclient.RepoErrorFunc,
+		) (source.Lister, bool, error) {
 			if !listerOK {
 				return nil, false, nil
+			}
+			if lister != nil {
+				lister.onErr = onErr
 			}
 			return lister, true, nil
 		},
@@ -335,13 +355,13 @@ func TestListerForGating(t *testing.T) {
 	gc := &v1alpha1.Integration{Spec: v1alpha1.IntegrationSpec{
 		Provider: v1alpha1.IntegrationProviderGoogleCloud,
 	}}
-	if _, ok, err := r.listerFor(t.Context(), gc); ok || err != nil {
+	if _, ok, err := r.listerFor(t.Context(), gc, nil); ok || err != nil {
 		t.Errorf("listerFor(google-cloud) = (ok %v, err %v), want unsupported", ok, err)
 	}
 
 	gh := testIntegration()
 	gh.Spec.GitHub.CodeScanningAlerts = nil
-	if _, ok, err := r.listerFor(t.Context(), gh); !ok || err == nil {
+	if _, ok, err := r.listerFor(t.Context(), gh, nil); !ok || err == nil {
 		t.Errorf("listerFor(github, no scanning) = (ok %v, err %v), want a retryable error", ok, err)
 	}
 }
@@ -354,7 +374,7 @@ func TestListerForSecretScanningGate(t *testing.T) {
 	gh := testIntegration()
 	gh.Spec.GitHub.CodeScanningAlerts = nil
 	gh.Spec.GitHub.SecretScanningAlerts = &v1alpha1.GitHubSecretScanningAlerts{Enabled: true}
-	_, ok, err := r.listerFor(t.Context(), gh)
+	_, ok, err := r.listerFor(t.Context(), gh, nil)
 	if !ok || err == nil || strings.Contains(err.Error(), "backfill needs") {
 		t.Errorf("listerFor(github, secrets only) = (ok %v, err %v), want past the gate to the credential", ok, err)
 	}

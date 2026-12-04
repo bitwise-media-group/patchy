@@ -316,3 +316,39 @@ func TestRepositoryOwnerIndexer(t *testing.T) {
 		t.Errorf("RepositoryOwnerIndexer = %v, want [a b]", got)
 	}
 }
+
+// TestFirstReconcileWithdrawsEveryLostArtifact: after a restart the first
+// reconcile, whichever Repository it is for, withdraws every artifact the
+// empty store no longer holds, before any download. No Repository waiting
+// its turn behind the downloads still looks Ready to a launch.
+func TestFirstReconcileWithdrawsEveryLostArtifact(t *testing.T) {
+	gh := &fakeForgeClient{defaultBranch: "main", headSHA: "abc123", tarball: "tar-bytes"}
+	f1, r1 := ownedRepository("one", v1alpha1.PhaseQueued)
+	f2, r2 := ownedRepository("two", v1alpha1.PhaseRemediating)
+	f3, r3 := ownedRepository("three", v1alpha1.PhaseInvestigating)
+	r3.Spec.URL = "https://github.com/acme/billing"
+	r, c := harness(t, gh, testForge("gh"), f1, r1, f2, r2, f3, r3)
+	for _, name := range []string{r1.Name, r2.Name, r3.Name} {
+		reconcileNamed(t, r, name)
+	}
+
+	// Restart: a new reconciler (its sweep not yet run) over an empty store.
+	fresh, err := artifact.NewStore(t.TempDir(), "http://arts.local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = &RepositoryReconciler{Client: c, Forges: r.Forges, Artifacts: fresh, ClientFor: r.ClientFor}
+	reconcileNamed(t, r, r1.Name)
+
+	if got := getNamed(t, c, r1.Name); !got.ArtifactReady() {
+		t.Errorf("reconciled Repository = %+v, want Ready again", got.Status)
+	}
+	for _, name := range []string{r2.Name, r3.Name} {
+		got := getNamed(t, c, name)
+		ready := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionReady)
+		if got.ArtifactReady() || ready == nil || ready.Reason != ReasonArtifactMissing {
+			t.Errorf("%s not yet reconciled = artifact %+v ready %+v, want withdrawn (ArtifactMissing)",
+				name, got.Status.Artifact, ready)
+		}
+	}
+}

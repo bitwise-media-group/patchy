@@ -7,8 +7,8 @@ This binary runs two engines.
   attempt. Findings on one repository and branch admitted within `--repository-share-window` share one Repository: one
   pinned SHA and one download. Each is an owner of it, so it is deleted with the last of them. A finding keeps the
   Repository it joined for every attempt and its remediation, so all of them see one tree; one admitted in a later
-  window gets a new Repository, pinned to the branch head of that moment. Creating that child resource is the lease: if two reconciles race, they end up with one
-  lease.
+  window gets a new Repository, pinned to the branch head of that moment. Creating that child resource is the lease: if
+  two reconciles race, they end up with one lease.
 - The **analysis scheduler** then runs agent Jobs in severity order, with a limit on how many run at once. It parses the
   `PATCHY-EVENT:` stream, records the results, and routes the verdict onto the Finding.
 
@@ -21,16 +21,16 @@ investigation-controller serve --namespace patchy \
 
 The [shared flags](index.md#shared-flags), plus:
 
-| Flag                              | Env                                    | Default | Purpose                                             |
-| --------------------------------- | -------------------------------------- | ------- | --------------------------------------------------- |
-| `--finding-min-age`               | `PATCHY_FINDING_MIN_AGE`               | `1h`    | How old a finding must be before the gate admits it |
-| `--gate-concurrency`              | `PATCHY_GATE_CONCURRENCY`              | `4`     | Findings admitted through the gate in parallel      |
+| Flag                              | Env                                    | Default | Purpose                                                                     |
+| --------------------------------- | -------------------------------------- | ------- | --------------------------------------------------------------------------- |
+| `--finding-min-age`               | `PATCHY_FINDING_MIN_AGE`               | `1h`    | How old a finding must be before the gate admits it                         |
+| `--gate-concurrency`              | `PATCHY_GATE_CONCURRENCY`              | `4`     | Findings admitted through the gate in parallel                              |
 | `--repository-share-window`       | `PATCHY_REPOSITORY_SHARE_WINDOW`       | `1h`    | How long a Repository keeps admitting findings on its repository and branch |
-| `--max-attempts`                  | `PATCHY_MAX_ATTEMPTS`                  | `2`     | Analysis attempts per finding before it fails       |
-| `--max-concurrent-investigations` | `PATCHY_MAX_CONCURRENT_INVESTIGATIONS` | `3`     | Simultaneously running investigation Jobs           |
-| `--confidence-threshold`          | `PATCHY_CONFIDENCE_THRESHOLD`          | `0.75`  | Confidence required to queue automated remediation  |
-| `--priority-aging-interval`       | `PATCHY_PRIORITY_AGING_INTERVAL`       | `24h`   | Wait per effective-priority point of aging boost    |
-| `--priority-aging-cap`            | `PATCHY_PRIORITY_AGING_CAP`            | `25`    | Maximum aging boost                                 |
+| `--max-attempts`                  | `PATCHY_MAX_ATTEMPTS`                  | `2`     | Analysis attempts per finding before it fails                               |
+| `--max-concurrent-investigations` | `PATCHY_MAX_CONCURRENT_INVESTIGATIONS` | `3`     | Simultaneously running investigation Jobs                                   |
+| `--confidence-threshold`          | `PATCHY_CONFIDENCE_THRESHOLD`          | `0.75`  | Confidence required to queue automated remediation                          |
+| `--priority-aging-interval`       | `PATCHY_PRIORITY_AGING_INTERVAL`       | `24h`   | Wait per effective-priority point of aging boost                            |
+| `--priority-aging-cap`            | `PATCHY_PRIORITY_AGING_CAP`            | `25`    | Maximum aging boost                                                         |
 
 ## Agent Job flags
 

@@ -130,8 +130,8 @@ The **investigation-controller** admits findings that meet all three conditions:
 - they are older than `--finding-min-age` (one hour)
 
 On admission it gives the finding a `Repository` (joining the shared one for its repository, or creating it) and one
-immutable `Investigation` per attempt. Creating that child resource
-acts as the lease. The analysis scheduler then runs agent Jobs in severity order, with a limit on how many run at once.
+immutable `Investigation` per attempt. Creating that child resource acts as the lease. The analysis scheduler then runs
+agent Jobs in severity order, with a limit on how many run at once.
 
 Inside the pod, **agent-runner** runs the model's harness (`claude -p` or `codex exec`, whichever the model's provider
 needs). It works over the pinned tree and a templated finding handoff. The agent writes a report with YAML frontmatter

@@ -153,11 +153,11 @@ The per-controller blocks (`integrationController`, `sourceController`, `context
 
 - `<controller>.image`: key-by-key override of the global `image.*` prefix/tag. A `digest` pins that image.
 - `<controller>.config`: the `PATCHY_*` keys that binary reads (integration: `accumulationWindow`; investigation:
-  `findingMinAge`, `maxConcurrentInvestigations`, `confidenceThreshold`, `repositoryShareWindow`; remediation: `maxConcurrentRemediations`,
-  `findingTTL`), rendered into a per-controller ConfigMap. `config.*` holds the shared keys (`logLevel`, `maxAttempts`,
-  `priorityAgingInterval`, `priorityAgingCap`). You can override each one per controller by repeating it under
-  `<controller>.config`. `config.extra` and `<controller>.config.extra` render any `PATCHY_*` keys and win over anything
-  the chart derives.
+  `findingMinAge`, `maxConcurrentInvestigations`, `confidenceThreshold`, `repositoryShareWindow`; remediation:
+  `maxConcurrentRemediations`, `findingTTL`), rendered into a per-controller ConfigMap. `config.*` holds the shared keys
+  (`logLevel`, `maxAttempts`, `priorityAgingInterval`, `priorityAgingCap`). You can override each one per controller by
+  repeating it under `<controller>.config`. `config.extra` and `<controller>.config.extra` render any `PATCHY_*` keys
+  and win over anything the chart derives.
 - `<controller>.serviceAccount` / `networkPolicy`: that controller's identity and L3/L4 policy. `service` exists only on
   the two controllers that other components connect to (integration :8080, source :9790). Use NodePort for kind or local
   development.

@@ -29,7 +29,9 @@ rewriting their status about 600 times a minute between them, and 141 had not be
 Now:
 
 - **Status tells the truth.** A Repository whose tarball the store no longer holds says so at once (`Ready=False`,
-  reason `ArtifactMissing`) and stops advertising the URL until the new download is published.
+  reason `ArtifactMissing`) and stops advertising the URL until the new download is published. On start, the
+  source-controller withdraws every lost tarball in one pass before it downloads anything, so no Repository waiting its
+  turn still looks ready.
 - **Runs wait for the artifact.** The investigation and remediation controllers create an agent Job only once its
   Repository is `Ready`. A Repository that has stalled for a human (a forge error, or a repository over the size cap)
   fails the run instead of holding its slot.

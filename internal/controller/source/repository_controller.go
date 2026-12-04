@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"sync"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -55,6 +56,9 @@ type RepositoryReconciler struct {
 	Now func() time.Time
 	// Log receives reconcile diagnostics; nil discards.
 	Log *slog.Logger
+
+	// sweep runs withdrawAll once, before the first reconcile.
+	sweep sync.Once
 }
 
 // clientFor returns the forge API client: ClientFor when set (tests), else
@@ -68,6 +72,7 @@ func (r *RepositoryReconciler) clientFor(ctx context.Context, res *forge.Resolve
 
 // Reconcile implements the Repository control loop.
 func (r *RepositoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	r.sweep.Do(func() { r.withdrawAll(ctx) })
 	var repo v1alpha1.Repository
 	if err := r.Get(ctx, req.NamespacedName, &repo); err != nil {
 		if kerrors.IsNotFound(err) {
@@ -293,6 +298,42 @@ func (r *RepositoryReconciler) release(ctx context.Context, repo *v1alpha1.Repos
 			slog.String("repository", key))
 	}
 	return nil
+}
+
+// withdrawAll withdraws, in one pass, every artifact a Repository's status
+// advertises but the store does not hold. After a restart that is all of
+// them: the store is empty, and every status still names its old URL as
+// Ready. Reconciling them one by one would leave the last of them looking
+// Ready (and launchable) until its turn came, behind every download before
+// it. The pass makes no forge calls, so it takes only as long as the status
+// writes. It runs on the leader only (it is called from Reconcile), and a
+// Repository it fails to write is withdrawn by its own reconcile instead.
+func (r *RepositoryReconciler) withdrawAll(ctx context.Context) {
+	var repos v1alpha1.RepositoryList
+	if err := r.List(ctx, &repos); err != nil {
+		r.log().LogAttrs(ctx, slog.LevelWarn, "list repositories to withdraw lost artifacts", slog.Any("error", err))
+		return
+	}
+	withdrawn := 0
+	for i := range repos.Items {
+		repo := &repos.Items[i]
+		if !repo.DeletionTimestamp.IsZero() {
+			continue
+		}
+		advertised := repo.Status.Artifact != nil
+		_, _, err := r.withdrawLost(ctx, repo, repo.Namespace+"/"+repo.Name)
+		switch {
+		case err != nil:
+			r.log().LogAttrs(ctx, slog.LevelWarn, "withdraw lost artifact",
+				slog.String("repository", repo.Namespace+"/"+repo.Name), slog.Any("error", err))
+		case advertised && repo.Status.Artifact == nil:
+			withdrawn++
+		}
+	}
+	if withdrawn > 0 {
+		r.log().LogAttrs(ctx, slog.LevelInfo, "withdrew artifacts the store no longer holds",
+			slog.Int("repositories", withdrawn))
+	}
 }
 
 // markMissing withdraws an artifact the store no longer holds (a restart

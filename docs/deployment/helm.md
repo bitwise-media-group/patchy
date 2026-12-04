@@ -172,6 +172,7 @@ The controller-specific `config` defaults:
 | ------------------------------------------------------------ | -------- | --------------------------------------------------- |
 | `integrationController.config.accumulationWindow`            | `1h`     | `PATCHY_ACCUMULATION_WINDOW`                        |
 | `investigationController.config.findingMinAge`               | `1h`     | `PATCHY_FINDING_MIN_AGE`                            |
+| `investigationController.config.repositoryShareWindow`       | `1h`     | `PATCHY_REPOSITORY_SHARE_WINDOW`                    |
 | `investigationController.config.maxConcurrentInvestigations` | `3`      | `PATCHY_MAX_CONCURRENT_INVESTIGATIONS`              |
 | `investigationController.config.confidenceThreshold`         | `"0.75"` | `PATCHY_CONFIDENCE_THRESHOLD`                       |
 | `remediationController.config.maxConcurrentRemediations`     | `1`      | `PATCHY_MAX_CONCURRENT_REMEDIATIONS`                |

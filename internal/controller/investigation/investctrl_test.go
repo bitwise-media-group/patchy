@@ -109,7 +109,7 @@ func TestGateCreatesRepositoryThenInvestigation(t *testing.T) {
 	// Pass 1: Repository created, finding still Enhanced.
 	gateOnce(t, r)
 	var repo v1alpha1.Repository
-	if err := c.Get(t.Context(), types.NamespacedName{Namespace: "patchy", Name: "finding-aa-1-src"}, &repo); err != nil {
+	if err := c.Get(t.Context(), types.NamespacedName{Namespace: "patchy", Name: sharedName()}, &repo); err != nil {
 		t.Fatalf("Repository not created: %v", err)
 	}
 	if got := getF(t, c).Status.Phase; got != v1alpha1.PhaseEnhanced {
@@ -209,7 +209,7 @@ func TestGateExpediteSkipsWindowAndAge(t *testing.T) {
 	}
 	// The gate proceeded past both waits: the Repository request exists.
 	var repo v1alpha1.Repository
-	if err := c.Get(t.Context(), types.NamespacedName{Namespace: "patchy", Name: fndName + "-src"}, &repo); err != nil {
+	if err := c.Get(t.Context(), types.NamespacedName{Namespace: "patchy", Name: sharedName()}, &repo); err != nil {
 		t.Fatalf("Repository not created for expedited finding: %v", err)
 	}
 }

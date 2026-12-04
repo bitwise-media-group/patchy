@@ -25,10 +25,14 @@ func TestGateMirrorsStalledRepositoryAndHandsOnRetry(t *testing.T) {
 		Message: "GET /repos/acme/orders/installation: 404 Not Found", Hint: "Install the App.",
 		Attempts: 1, FirstFailedAt: stalledAt, LastFailedAt: stalledAt, StalledAt: &stalledAt,
 	}
+	// A Repository of an earlier release: one per finding, controlled by it.
 	repo := &v1alpha1.Repository{
 		Name: "finding-aa-1-src", Namespace: "patchy",
 		Labels: map[string]string{v1alpha1.LabelFinding: fndName},
-		Spec:   v1alpha1.RepositorySpec{URL: "https://github.com/acme/orders"},
+		OwnerReferences: []metav1.OwnerReference{
+			*metav1.NewControllerRef(enhancedFinding(), v1alpha1.GroupVersion.WithKind("Finding")),
+		},
+		Spec: v1alpha1.RepositorySpec{URL: "https://github.com/acme/orders"},
 		Status: v1alpha1.RepositoryStatus{
 			ForgeError: &fe,
 			Conditions: []metav1.Condition{

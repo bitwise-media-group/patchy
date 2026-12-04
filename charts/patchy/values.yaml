@@ -349,6 +349,11 @@ investigationController:
         # scheduler itself stays serial, because its slot arithmetic relies
         # on a documented serialization contract.
         gateConcurrency: 4
+        # Findings on one repository and branch admitted within this window
+        # share one Repository: one pinned SHA, one download. A finding may
+        # be investigated on a tree up to this much older than the branch
+        # head.
+        repositoryShareWindow: 1h
         extra: {}
     resources:
         requests:

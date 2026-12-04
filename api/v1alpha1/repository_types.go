@@ -85,8 +85,9 @@ type RepositoryStatus struct {
 
 // Repository is a SHA-pinned source artifact: source-controller downloads
 // the repository's tarball archive at the pinned SHA with Forge credentials
-// and serves it to agent jobs, which fetch it credential-lessly. Owned by a
-// Finding and garbage-collected with it.
+// and serves it to agent jobs, which fetch it credential-lessly. Findings on
+// one repository and branch admitted in one share window share a Repository,
+// each as an owner, so it is garbage-collected with the last of them.
 type Repository struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

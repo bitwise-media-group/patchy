@@ -82,7 +82,7 @@ func (r *RepositoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, nil
 	}
 
-	fnd, needed, err := r.needed(ctx, &repo)
+	owners, needed, err := r.needed(ctx, &repo)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -97,7 +97,7 @@ func (r *RepositoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, err
 	}
 
-	if res, held := r.held(ctx, &repo, fnd); held {
+	if res, held := r.held(ctx, &repo, owners); held {
 		return res, nil
 	}
 
@@ -234,26 +234,36 @@ var activePhases = map[v1alpha1.Phase]bool{
 }
 
 // needed reports whether the Repository's artifact must be held, and returns
-// its owning Finding when it has one. A Repository with no Finding owner is
-// always held (nothing says it is idle). One whose owner is gone, or is not
-// in an active phase, is not: its artifact is dropped, and fetched again
-// when the finding returns to an active phase.
-func (r *RepositoryReconciler) needed(ctx context.Context, repo *v1alpha1.Repository) (*v1alpha1.Finding, bool, error) {
-	ref := metav1.GetControllerOf(repo)
-	if ref == nil || ref.Kind != "Finding" || ref.APIVersion != v1alpha1.GroupVersion.String() {
-		return nil, true, nil
-	}
-	var fnd v1alpha1.Finding
-	if err := r.Get(ctx, types.NamespacedName{Namespace: repo.Namespace, Name: ref.Name}, &fnd); err != nil {
-		if kerrors.IsNotFound(err) {
-			return nil, false, nil // garbage collection takes the Repository next
+// the Findings that own it. A Repository is shared by every finding admitted
+// on its repository and branch in one window, each an owner reference. It
+// is held while any owner is in an active phase. A Repository with no
+// Finding owner is always held (nothing says it is idle). One whose owners
+// are all gone or idle is not: its artifact is dropped, and fetched again
+// when one of them returns to an active phase.
+func (r *RepositoryReconciler) needed(
+	ctx context.Context, repo *v1alpha1.Repository,
+) ([]*v1alpha1.Finding, bool, error) {
+	var owners []*v1alpha1.Finding
+	refs, needed := 0, false
+	for _, ref := range repo.OwnerReferences {
+		if ref.Kind != "Finding" || ref.APIVersion != v1alpha1.GroupVersion.String() {
+			continue
 		}
-		return nil, false, err
+		refs++
+		var fnd v1alpha1.Finding
+		if err := r.Get(ctx, types.NamespacedName{Namespace: repo.Namespace, Name: ref.Name}, &fnd); err != nil {
+			if kerrors.IsNotFound(err) {
+				continue // garbage collection drops the reference
+			}
+			return nil, false, err
+		}
+		if fnd.UID != ref.UID {
+			continue
+		}
+		owners = append(owners, &fnd)
+		needed = needed || activePhases[fnd.Status.Phase]
 	}
-	if fnd.UID != ref.UID {
-		return nil, false, nil
-	}
-	return &fnd, activePhases[fnd.Status.Phase], nil
+	return owners, needed || refs == 0, nil
 }
 
 // release drops the artifact of a Repository whose finding cannot launch a
@@ -440,13 +450,13 @@ func (r *RepositoryReconciler) forgeFailed(
 // since. The retry is the gate's annotation, or the owning finding's own
 // spec.retry (which a remediation retry, never passing the gate, relies on).
 func (r *RepositoryReconciler) held(
-	ctx context.Context, repo *v1alpha1.Repository, fnd *v1alpha1.Finding,
+	ctx context.Context, repo *v1alpha1.Repository, owners []*v1alpha1.Finding,
 ) (ctrl.Result, bool) {
 	fe := repo.Status.ForgeError
 	switch {
 	case fe == nil:
 		return ctrl.Result{}, false
-	case fe.Stalled() && !retryRequested(repo, fe) && !v1alpha1.ForgeRetryRequested(fnd, fe):
+	case fe.Stalled() && !retryRequested(repo, fe) && !ownerRetried(owners, fe):
 		return ctrl.Result{}, true
 	case fe.Stalled():
 		r.log().LogAttrs(ctx, slog.LevelInfo, "retrying stalled repository fetch",
@@ -457,6 +467,17 @@ func (r *RepositoryReconciler) held(
 		return ctrl.Result{RequeueAfter: wait}, true
 	}
 	return ctrl.Result{}, false
+}
+
+// ownerRetried reports whether any owning finding carries a human retry
+// made after fe stalled.
+func ownerRetried(owners []*v1alpha1.Finding, fe *v1alpha1.ForgeError) bool {
+	for _, fnd := range owners {
+		if v1alpha1.ForgeRetryRequested(fnd, fe) {
+			return true
+		}
+	}
+	return false
 }
 
 // retryRequested reports whether the Repository carries a human retry
@@ -521,10 +542,14 @@ func (r *RepositoryReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		}
 		return out
 	}
+	if err := mgr.GetFieldIndexer().IndexField(
+		context.Background(), &v1alpha1.Repository{}, RepositoryOwnerIndex, RepositoryOwnerIndexer); err != nil {
+		return fmt.Errorf("index %s: %w", RepositoryOwnerIndex, err)
+	}
 	mapFinding := func(ctx context.Context, obj client.Object) []ctrl.Request {
 		var repos v1alpha1.RepositoryList
 		if err := mgr.GetClient().List(ctx, &repos, client.InNamespace(obj.GetNamespace()),
-			client.MatchingLabels{v1alpha1.LabelFinding: obj.GetName()}); err != nil {
+			client.MatchingFields{RepositoryOwnerIndex: obj.GetName()}); err != nil {
 			return nil
 		}
 		out := make([]ctrl.Request, 0, len(repos.Items))
@@ -546,6 +571,23 @@ func (r *RepositoryReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			builder.WithPredicates(FindingChangePredicate())).
 		Named("repository").
 		Complete(r)
+}
+
+// RepositoryOwnerIndex is the field index over the names of the Findings
+// that own a Repository, which a Finding's phase change is mapped through.
+const RepositoryOwnerIndex = "metadata.ownerFindings"
+
+// RepositoryOwnerIndexer extracts the index values: the names of the
+// Repository's Finding owners. Exported so fake-client tests register the
+// same recipe.
+func RepositoryOwnerIndexer(obj client.Object) []string {
+	var out []string
+	for _, ref := range obj.GetOwnerReferences() {
+		if ref.Kind == "Finding" {
+			out = append(out, ref.Name)
+		}
+	}
+	return out
 }
 
 // FindingChangePredicate passes the Finding updates the Repository

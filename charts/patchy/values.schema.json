@@ -687,7 +687,8 @@
                         "findingMinAge",
                         "maxConcurrentInvestigations",
                         "confidenceThreshold",
-                        "gateConcurrency"
+                        "gateConcurrency",
+                        "repositoryShareWindow"
                     ],
                     "properties": {
                         "findingMinAge": {
@@ -723,6 +724,9 @@
                         "gateConcurrency": {
                             "type": "integer",
                             "minimum": 1
+                        },
+                        "repositoryShareWindow": {
+                            "$ref": "#/definitions/duration"
                         }
                     }
                 },

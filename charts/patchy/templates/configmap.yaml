@@ -120,6 +120,7 @@ namespace.
 {{- if eq $c.name "investigation-controller" }}
 {{- $_ := set $data "PATCHY_FINDING_MIN_AGE" $own.findingMinAge }}
 {{- $_ := set $data "PATCHY_GATE_CONCURRENCY" $own.gateConcurrency }}
+{{- $_ := set $data "PATCHY_REPOSITORY_SHARE_WINDOW" $own.repositoryShareWindow }}
 {{- $_ := set $data "PATCHY_MAX_CONCURRENT_INVESTIGATIONS" $own.maxConcurrentInvestigations }}
 {{- $_ := set $data "PATCHY_CONFIDENCE_THRESHOLD" $own.confidenceThreshold }}
 {{- $_ := set $data "PATCHY_INVESTIGATE_MODEL" $.Values.agent.investigate.model }}

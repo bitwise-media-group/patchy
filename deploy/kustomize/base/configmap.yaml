@@ -112,6 +112,9 @@ data:
     PATCHY_FINDING_MIN_AGE: 1h
     # Findings admitted through the investigation gate in parallel.
     PATCHY_GATE_CONCURRENCY: "4"
+    # Findings on one repository and branch admitted within this window share
+    # one Repository (one pinned SHA, one download).
+    PATCHY_REPOSITORY_SHARE_WINDOW: 1h
     PATCHY_MAX_ATTEMPTS: "2"
     PATCHY_MAX_CONCURRENT_INVESTIGATIONS: "3"
     # DESIGN.md requirement 6: below this, remediation waits for approval.

@@ -153,7 +153,7 @@ The per-controller blocks (`integrationController`, `sourceController`, `context
 
 - `<controller>.image`: key-by-key override of the global `image.*` prefix/tag. A `digest` pins that image.
 - `<controller>.config`: the `PATCHY_*` keys that binary reads (integration: `accumulationWindow`; investigation:
-  `findingMinAge`, `maxConcurrentInvestigations`, `confidenceThreshold`; remediation: `maxConcurrentRemediations`,
+  `findingMinAge`, `maxConcurrentInvestigations`, `confidenceThreshold`, `repositoryShareWindow`; remediation: `maxConcurrentRemediations`,
   `findingTTL`), rendered into a per-controller ConfigMap. `config.*` holds the shared keys (`logLevel`, `maxAttempts`,
   `priorityAgingInterval`, `priorityAgingCap`). You can override each one per controller by repeating it under
   `<controller>.config`. `config.extra` and `<controller>.config.extra` render any `PATCHY_*` keys and win over anything

@@ -271,3 +271,48 @@ func TestFindingCacheTransform(t *testing.T) {
 		t.Error("transform touched a non-Finding")
 	}
 }
+
+// TestSharedRepositoryHeldWhileAnyOwnerActive: a Repository shared by
+// several findings keeps its artifact while any of them can launch a run,
+// and drops it once none can.
+func TestSharedRepositoryHeldWhileAnyOwnerActive(t *testing.T) {
+	gh := &fakeForgeClient{defaultBranch: "main", headSHA: "abc123", tarball: "tar-bytes"}
+	idle, repo := ownedRepository("idle", v1alpha1.PhaseInReview)
+	active := &v1alpha1.Finding{
+		Name: "finding-active", Namespace: "patchy", UID: "uid-active",
+		Status: v1alpha1.FindingStatus{Phase: v1alpha1.PhaseQueued},
+	}
+	repo.Name = "src-shared"
+	repo.OwnerReferences = []metav1.OwnerReference{
+		{APIVersion: v1alpha1.GroupVersion.String(), Kind: "Finding", Name: idle.Name, UID: idle.UID},
+		{APIVersion: v1alpha1.GroupVersion.String(), Kind: "Finding", Name: active.Name, UID: active.UID},
+		// An owner already deleted: garbage collection has not dropped it yet.
+		{APIVersion: v1alpha1.GroupVersion.String(), Kind: "Finding", Name: "finding-gone", UID: "uid-gone"},
+	}
+	r, c := harness(t, gh, testForge("gh"), idle, active, repo)
+	reconcileNamed(t, r, repo.Name)
+	if got := getNamed(t, c, repo.Name); !got.ArtifactReady() {
+		t.Fatalf("shared Repository with an active owner = %+v, want Ready", got.Status)
+	}
+
+	active.Status.Phase = v1alpha1.PhaseInReview
+	if err := c.Status().Update(t.Context(), active); err != nil {
+		t.Fatal(err)
+	}
+	reconcileNamed(t, r, repo.Name)
+	got := getNamed(t, c, repo.Name)
+	ready := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionReady)
+	if got.Status.Artifact != nil || ready == nil || ready.Reason != ReasonInactive {
+		t.Errorf("all owners idle: artifact %+v ready %+v, want released", got.Status.Artifact, ready)
+	}
+}
+
+func TestRepositoryOwnerIndexer(t *testing.T) {
+	repo := &v1alpha1.Repository{OwnerReferences: []metav1.OwnerReference{
+		{Kind: "Finding", Name: "a"}, {Kind: "Forge", Name: "x"}, {Kind: "Finding", Name: "b"},
+	}}
+	got := RepositoryOwnerIndexer(repo)
+	if len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Errorf("RepositoryOwnerIndexer = %v, want [a b]", got)
+	}
+}

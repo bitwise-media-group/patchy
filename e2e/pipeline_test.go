@@ -490,8 +490,15 @@ func pipelineArtifact(t *testing.T, cl *cluster, fnd *v1alpha1.Finding) *v1alpha
 		return cur.Status.Phase == v1alpha1.PhaseInvestigating
 	})
 
+	// The gate names the finding's Repository (shared by every finding on
+	// the repository in its window) on the Investigation.
+	var inv v1alpha1.Investigation
+	invKey := types.NamespacedName{Namespace: namespace, Name: fnd.Name + "-inv-1"}
+	if err := cl.client.Get(ctx, invKey, &inv); err != nil || inv.Spec.RepositoryRef == nil {
+		t.Fatalf("investigation %s: %v (repositoryRef %+v)", invKey.Name, err, inv.Spec.RepositoryRef)
+	}
 	var repo v1alpha1.Repository
-	repoKey := types.NamespacedName{Namespace: namespace, Name: fnd.Name + "-src"}
+	repoKey := types.NamespacedName{Namespace: namespace, Name: inv.Spec.RepositoryRef.Name}
 	eventually(t, "the repository artifact to be served", func() bool {
 		if err := cl.client.Get(ctx, repoKey, &repo); err != nil {
 			return false

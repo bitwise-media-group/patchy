@@ -43,6 +43,20 @@ Now:
 
 See [source-controller](../configuration/source-controller.md#behavior) for the details.
 
+## Findings on one repository share one Repository
+
+Every finding used to get its own `Repository`, with its own pinned SHA and its own download, even when a scanner
+reported dozens of alerts on one repository in the same hour. Now the investigation gate puts every finding on one
+repository and branch admitted within `--repository-share-window` (an hour by default) into one shared Repository. They
+are investigated and remediated on the same pinned commit, the tarball is downloaded once, and there is one object to
+look at instead of dozens. Each finding is an owner of the Repository, so it is deleted with the last of them.
+
+A finding keeps the Repository it joined for every attempt and for its remediation, so they always see one tree. A
+finding admitted in a later window gets a new Repository, pinned to the branch head of that moment, so the tree a
+finding is investigated on is never more than one window behind its branch. Set
+`investigationController.config.repositoryShareWindow` in the chart to change it. See
+[investigation-controller](../configuration/investigation-controller.md).
+
 ## A run whose agent never starts fails and retries
 
 When an agent Job's pod ends before the agent container runs (its `prepare` step could not fetch the repository, or the
@@ -55,5 +69,8 @@ budget like any other failed run.
 
 - The source-controller now reads Findings. The Helm chart and the kustomize base grant it `get`, `list` and `watch` on
   `findings`. If you manage the controllers' RBAC yourself, add that rule to the source-controller's Role.
-- The Investigation and Remediation CRDs document the new `prepare_failed` outcome. Upgrade the CRDs with the chart (or
-  apply the kustomize base) along with the controllers.
+- The Investigation and Remediation CRDs document the new `prepare_failed` outcome, and the Repository CRD documents
+  shared ownership. Upgrade the CRDs with the chart (or apply the kustomize base) along with the controllers.
+- Findings already in flight keep the one-per-finding Repository (`<finding>-src`) they have; only findings admitted
+  after the upgrade join shared ones. Nothing needs migrating, and the old Repositories are deleted with their findings
+  as before.

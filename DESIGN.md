@@ -114,8 +114,9 @@ across the estate.
   the `azure` Integration, each read per enhancement). Writes Finding status and, set-once,
   `spec.repository` for a finding that arrived without one. Holds no GitHub credential; the cloud lookups use
   read-only ambient identity (workload identity / EKS Pod Identity / IRSA), never a Secret.
-- **investigation-controller** — the gate (admits accumulated, aged findings; materializes the Repository and one
-  immutable `Investigation` per attempt) and the analysis scheduler (bounded concurrency, severity order,
+- **investigation-controller** — the gate (admits accumulated, aged findings; joins or creates the Repository
+  shared by findings on one repository and branch within a share window, and one immutable `Investigation` per
+  attempt) and the analysis scheduler (bounded concurrency, severity order,
   verdict routing).
 - **remediation-controller** — queue admission (approvals, revivals), the priority scheduler (bounded
   concurrency, aging against starvation), agent Job execution, changeset push + pull request (the only holder of

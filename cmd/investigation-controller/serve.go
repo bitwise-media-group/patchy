@@ -43,6 +43,8 @@ func newServeCmd(opts *cli.Options) *cobra.Command {
 	f.String("health-addr", ":8081", "healthz/readyz probe listen address")
 	f.Duration("finding-min-age", time.Hour, "how old a finding must be before investigation picks it up")
 	f.Int("gate-concurrency", 4, "findings admitted through the investigation gate in parallel")
+	f.Duration("repository-share-window", investigation.DefaultRepositoryShareWindow,
+		"how long a Repository keeps admitting findings on its repository and branch (they share its pinned SHA)")
 	f.Int("max-attempts", 2, "analysis attempts per finding before it fails")
 	f.Int("max-concurrent-investigations", 3, "simultaneously running investigation jobs")
 	f.Float64("confidence-threshold", 0.75, "confidence required to queue automated remediation")
@@ -189,6 +191,7 @@ func serve(ctx context.Context, opts *cli.Options) error {
 		Namespace:   namespace,
 		MinAge:      opts.Duration("finding-min-age"),
 		Concurrency: opts.Int("gate-concurrency"),
+		ShareWindow: opts.Duration("repository-share-window"),
 		Parameters: v1alpha1.AgentParameters{
 			Model:       investigateModel,
 			Harness:     investigateHarness,

@@ -46,7 +46,9 @@ You only need to set `--artifact-base-url` when the Service name differs from th
   `Ready` condition. Matching checks host equality first, then the optional `orgs` allowlist, then the optional
   repository-name regexes. The most-constrained matching Forge wins. An ambiguous match stalls the Finding with
   `ForgeResolved: False` / `Ambiguous`.
-- **Repository reconciler**: the investigation-controller's gate creates each `Repository`. This reconciler resolves it
+- **Repository reconciler**: the investigation-controller's gate creates each `Repository`, one for each repository
+  and branch per share window (`--repository-share-window` on the investigation-controller), owned by every finding
+  that joined it. This reconciler resolves it
   to its Forge, pins its head SHA **once**, and downloads the tarball at that commit. The pin guarantees that
   investigation and remediation see the same code. A forge error on the way (the App not installed, the branch gone, a
   5xx) is recorded on the Repository's `status.forgeError`. A temporary one is retried with backoff for
@@ -54,8 +56,8 @@ You only need to set `--artifact-base-url` when the Service name differs from th
   once. The investigation gate mirrors it onto the Finding, which stays `Enhanced` until someone retries it; the gate
   hands that retry on to the Repository as its `patchy.bitwisemedia.uk/retry` annotation. See
   [Forge errors](../operate/forge-errors.md).
-- **Only active findings hold an artifact**: a Repository's tarball is fetched and kept only while its finding can
-  launch an agent run without a human acting first (`Enhanced`, `Investigating`, `Queued` or `Remediating`). For any
+- **Only active findings hold an artifact**: a Repository's tarball is fetched and kept only while one of its findings
+  can launch an agent run without a human acting first (`Enhanced`, `Investigating`, `Queued` or `Remediating`). For any
   other phase the artifact is dropped and the Repository reports `Ready=False` with reason `Inactive`; the pinned SHA is
   kept. The controller watches Findings (phase and `spec.retry` changes only), so an approved, revived or retried
   finding gets its artifact back as it re-enters an active phase. A finding's own retry also releases a stalled fetch,

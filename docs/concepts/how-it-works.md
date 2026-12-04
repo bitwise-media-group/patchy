@@ -117,6 +117,10 @@ Repository it:
 Agent pods fetch the tarball **without credentials**. The URL carries an id that cannot be guessed, and the Job pins the
 sha256 digest. This guarantees that investigation and remediation see the same code.
 
+A Repository is shared. Every finding on one repository and branch that the gate admits within
+`--repository-share-window` (an hour) joins the same Repository, so they share its pinned SHA and one download, and it
+is deleted with the last of them. The tarball is kept only while one of those findings can start a run.
+
 ## 5. The gate, then the investigation
 
 The **investigation-controller** admits findings that meet all three conditions:
@@ -125,7 +129,8 @@ The **investigation-controller** admits findings that meet all three conditions:
 - their accumulation window is closed
 - they are older than `--finding-min-age` (one hour)
 
-On admission it creates the `Repository` and one immutable `Investigation` per attempt. Creating that child resource
+On admission it gives the finding a `Repository` (joining the shared one for its repository, or creating it) and one
+immutable `Investigation` per attempt. Creating that child resource
 acts as the lease. The analysis scheduler then runs agent Jobs in severity order, with a limit on how many run at once.
 
 Inside the pod, **agent-runner** runs the model's harness (`claude -p` or `codex exec`, whichever the model's provider

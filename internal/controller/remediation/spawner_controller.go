@@ -277,8 +277,16 @@ func (r *SpawnerReconciler) spawn(ctx context.Context, fnd *v1alpha1.Finding) er
 	var params v1alpha1.AgentParameters
 	var invChild v1alpha1.Investigation
 	invKey := types.NamespacedName{Namespace: fnd.Namespace, Name: inv.Name}
-	if err := r.Get(ctx, invKey, &invChild); err == nil && invChild.Status.RemediationParameters != nil {
+	// The remediation works on the tree the investigation analysed: its
+	// Repository. Before shared Repositories every finding had its own
+	// <finding>-src, which an Investigation without a reference still means.
+	repoName := fnd.Name + "-src"
+	err := r.Get(ctx, invKey, &invChild)
+	if err == nil && invChild.Status.RemediationParameters != nil {
 		params = *invChild.Status.RemediationParameters
+	}
+	if err == nil && invChild.Spec.RepositoryRef != nil {
+		repoName = invChild.Spec.RepositoryRef.Name
 	}
 	params = r.resolveParams(params)
 	params.MaxTurns, params.TokenBudget = r.resolveGrant(params.Estimate, fnd.Spec.Approval != nil)
@@ -307,7 +315,7 @@ func (r *SpawnerReconciler) spawn(ctx context.Context, fnd *v1alpha1.Finding) er
 		Spec: v1alpha1.RemediationSpec{
 			FindingRef:       v1alpha1.ObjectReference{Name: fnd.Name, UID: fnd.UID},
 			InvestigationRef: v1alpha1.ObjectReference{Name: inv.Name},
-			RepositoryRef:    v1alpha1.LocalObjectReference{Name: fnd.Name + "-src"},
+			RepositoryRef:    v1alpha1.LocalObjectReference{Name: repoName},
 			Attempt:          attempt,
 			Priority:         score,
 			Parameters:       params,

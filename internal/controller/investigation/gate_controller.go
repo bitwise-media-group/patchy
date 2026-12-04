@@ -5,6 +5,8 @@ package investigation
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -61,6 +63,11 @@ type GateReconciler struct {
 	Concurrency int
 	// Parameters bound the analysis stage (model/turns/budget), from flags.
 	Parameters v1alpha1.AgentParameters
+	// ShareWindow is how long a Repository keeps admitting findings on its
+	// repository and branch: they share its pinned SHA and its download.
+	// The tree a finding is investigated on can be this much older than its
+	// branch head. Zero means DefaultRepositoryShareWindow.
+	ShareWindow time.Duration
 	// Now tells time; nil means time.Now.
 	Now func() time.Time
 	// Log receives diagnostics; nil discards.
@@ -120,52 +127,199 @@ func (r *GateReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 		return ctrl.Result{}, err
 	}
 
-	repoReady, err := r.ensureRepository(ctx, &fnd)
-	if err != nil || !repoReady {
-		return ctrl.Result{}, err
+	repo, wait, err := r.readyRepository(ctx, &fnd)
+	if err != nil || repo == nil {
+		return wait, err
 	}
-
-	return ctrl.Result{}, r.openInvestigation(ctx, &fnd, res)
+	return ctrl.Result{}, r.openInvestigation(ctx, &fnd, res, repo.Name)
 }
 
-// ensureRepository creates the Finding's Repository artifact request and
-// reports whether its artifact is ready.
-func (r *GateReconciler) ensureRepository(ctx context.Context, fnd *v1alpha1.Finding) (bool, error) {
-	name := fnd.Name + "-src"
+// readyRepository returns the finding's Repository once its artifact is
+// ready, or nil (with when to look again, if the Repository watch will not
+// say) while it is not.
+func (r *GateReconciler) readyRepository(
+	ctx context.Context, fnd *v1alpha1.Finding,
+) (*v1alpha1.Repository, ctrl.Result, error) {
+	repo, err := r.ensureRepository(ctx, fnd)
+	if err != nil || repo == nil {
+		return nil, ctrl.Result{}, err
+	}
+	if !repo.DeletionTimestamp.IsZero() {
+		// This window's Repository lost its last finding a moment ago and
+		// is being deleted; its name frees up once it is gone.
+		return nil, ctrl.Result{RequeueAfter: repositoryGoneWait}, nil
+	}
+	ready, err := r.checkRepository(ctx, fnd, repo)
+	if err != nil || !ready {
+		return nil, ctrl.Result{}, err
+	}
+	return repo, ctrl.Result{}, nil
+}
+
+// DefaultRepositoryShareWindow is how long a Repository keeps admitting
+// findings when GateReconciler.ShareWindow is unset.
+const DefaultRepositoryShareWindow = time.Hour
+
+// repositoryGoneWait paces a finding waiting for a deleted Repository's name
+// to free up.
+const repositoryGoneWait = 5 * time.Second
+
+// ensureRepository returns the Repository the finding's investigation uses,
+// creating or joining one as needed. A finding keeps the Repository it
+// already belongs to, so every attempt and its remediation see one pinned
+// tree. Otherwise it joins the Repository for its repository URL and branch
+// in the current share window, creating it if this is the window's first
+// finding: findings admitted in one window share one Repository, one pinned
+// SHA and one download. Each member is an owner reference, so the Repository
+// is garbage-collected with its last finding.
+func (r *GateReconciler) ensureRepository(ctx context.Context, fnd *v1alpha1.Finding) (*v1alpha1.Repository, error) {
+	if repo, err := r.memberRepository(ctx, fnd); repo != nil || err != nil {
+		return repo, err
+	}
+	name := SharedRepositoryName(fnd.Spec.Repository.URL, fnd.Spec.Repository.DefaultBranch, r.window(), r.now())
+	repo := &v1alpha1.Repository{
+		Name:            name,
+		Namespace:       fnd.Namespace,
+		Labels:          map[string]string{v1alpha1.LabelRepoHash: repoHash(fnd.Spec.Repository.URL)},
+		OwnerReferences: []metav1.OwnerReference{findingOwner(fnd)},
+		Spec: v1alpha1.RepositorySpec{
+			URL: fnd.Spec.Repository.URL,
+			Ref: v1alpha1.RepositoryRef{Branch: fnd.Spec.Repository.DefaultBranch},
+		},
+	}
+	err := r.Create(ctx, repo)
+	switch {
+	case err == nil:
+		r.log().LogAttrs(ctx, slog.LevelInfo, "repository created",
+			slog.String("repository", name), slog.String("finding", fnd.Name))
+		return repo, nil
+	case !kerrors.IsAlreadyExists(err):
+		return nil, fmt.Errorf("create repository %s: %w", name, err)
+	}
+	return r.join(ctx, fnd, name)
+}
+
+// memberRepository finds the Repository the finding already belongs to: the
+// one-per-finding <finding>-src of earlier releases, or a shared one listing
+// it as an owner. It returns nil when there is none.
+func (r *GateReconciler) memberRepository(ctx context.Context, fnd *v1alpha1.Finding) (*v1alpha1.Repository, error) {
+	var legacy v1alpha1.Repository
+	err := r.Get(ctx, types.NamespacedName{Namespace: fnd.Namespace, Name: fnd.Name + "-src"}, &legacy)
+	switch {
+	case err == nil && ownedBy(&legacy, fnd):
+		return &legacy, nil
+	case err != nil && !kerrors.IsNotFound(err):
+		return nil, err
+	}
+	var repos v1alpha1.RepositoryList
+	if err := r.List(ctx, &repos, client.InNamespace(fnd.Namespace),
+		client.MatchingLabels{v1alpha1.LabelRepoHash: repoHash(fnd.Spec.Repository.URL)}); err != nil {
+		return nil, err
+	}
+	var newest *v1alpha1.Repository
+	for i := range repos.Items {
+		repo := &repos.Items[i]
+		if !ownedBy(repo, fnd) || repo.Spec.URL != fnd.Spec.Repository.URL ||
+			repo.Spec.Ref.Branch != fnd.Spec.Repository.DefaultBranch {
+			continue
+		}
+		if newest == nil || newest.CreationTimestamp.Before(&repo.CreationTimestamp) {
+			newest = repo
+		}
+	}
+	return newest, nil
+}
+
+// join adds the finding to the named Repository's owners. The patch carries
+// the resourceVersion, so two findings joining at once cannot drop each
+// other's owner reference: the loser re-reads and tries again.
+func (r *GateReconciler) join(ctx context.Context, fnd *v1alpha1.Finding, name string) (*v1alpha1.Repository, error) {
 	var repo v1alpha1.Repository
-	err := r.Get(ctx, types.NamespacedName{Namespace: fnd.Namespace, Name: name}, &repo)
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		if err := r.Get(ctx, types.NamespacedName{Namespace: fnd.Namespace, Name: name}, &repo); err != nil {
+			return err
+		}
+		if ownedBy(&repo, fnd) || !repo.DeletionTimestamp.IsZero() {
+			return nil
+		}
+		patch := client.MergeFromWithOptions(repo.DeepCopy(), client.MergeFromWithOptimisticLock{})
+		repo.OwnerReferences = append(repo.OwnerReferences, findingOwner(fnd))
+		return r.Patch(ctx, &repo, patch)
+	})
 	if kerrors.IsNotFound(err) {
-		repo = v1alpha1.Repository{
-			Name:      name,
-			Namespace: fnd.Namespace,
-			Labels:    map[string]string{v1alpha1.LabelFinding: fnd.Name},
-			OwnerReferences: []metav1.OwnerReference{
-				*metav1.NewControllerRef(fnd, v1alpha1.GroupVersion.WithKind("Finding")),
-			},
-			Spec: v1alpha1.RepositorySpec{
-				URL: fnd.Spec.Repository.URL,
-				Ref: v1alpha1.RepositoryRef{Branch: fnd.Spec.Repository.DefaultBranch},
-			},
-		}
-		if err := r.Create(ctx, &repo); err != nil && !kerrors.IsAlreadyExists(err) {
-			return false, fmt.Errorf("create repository %s: %w", name, err)
-		}
-		return false, nil // the Repository watch re-queues us on readiness
+		return nil, nil // deleted between the create and the read; the next pass creates it
 	}
 	if err != nil {
-		return false, err
+		return nil, fmt.Errorf("join repository %s: %w", name, err)
 	}
+	return &repo, nil
+}
+
+// checkRepository applies the Repository's state to the finding (a stalled
+// fetch parks it or is mirrored onto it) and reports whether its artifact is
+// ready.
+func (r *GateReconciler) checkRepository(
+	ctx context.Context, fnd *v1alpha1.Finding, repo *v1alpha1.Repository,
+) (bool, error) {
 	if c := meta.FindStatusCondition(repo.Status.Conditions, v1alpha1.ConditionStalled); c != nil &&
 		c.Status == metav1.ConditionTrue && repo.Status.ForgeError == nil {
 		// Oversized artifact: a human must intervene.
 		return false, r.park(ctx, fnd, "ArtifactStalled",
 			"repository artifact exceeds the size cap", true)
 	}
-	if err := r.syncRepositoryForgeError(ctx, fnd, &repo); err != nil {
+	if err := r.syncRepositoryForgeError(ctx, fnd, repo); err != nil {
 		return false, err
 	}
-	ready := meta.IsStatusConditionTrue(repo.Status.Conditions, v1alpha1.ConditionReady)
-	return ready, nil
+	return repo.ArtifactReady(), nil
+}
+
+// SharedRepositoryName is the Repository findings on repoURL at branch join
+// during the share window holding now: one name per repository, branch and
+// window, so concurrent gates agree on it without coordination.
+func SharedRepositoryName(repoURL, branch string, window time.Duration, now time.Time) string {
+	if window <= 0 {
+		window = DefaultRepositoryShareWindow
+	}
+	window = max(window, time.Second)
+	sum := sha256.Sum256([]byte(repoURL + "#" + branch))
+	return fmt.Sprintf("src-%s-%d", hex.EncodeToString(sum[:6]), now.Unix()/int64(window/time.Second))
+}
+
+// repoHash is the repository-URL hash label, the recipe ingest stamps on
+// Findings, so a finding's Repositories are listed by the same value.
+func repoHash(repoURL string) string {
+	sum := sha256.Sum256([]byte(repoURL))
+	return hex.EncodeToString(sum[:5])
+}
+
+// findingOwner is the owner reference a finding holds on a shared
+// Repository. It is not the controller reference (a shared Repository has
+// many owners, none in charge), and it does not block the finding's
+// deletion.
+func findingOwner(fnd *v1alpha1.Finding) metav1.OwnerReference {
+	return metav1.OwnerReference{
+		APIVersion: v1alpha1.GroupVersion.String(),
+		Kind:       "Finding",
+		Name:       fnd.Name,
+		UID:        fnd.UID,
+	}
+}
+
+// ownedBy reports whether the finding is one of the Repository's owners.
+func ownedBy(repo *v1alpha1.Repository, fnd *v1alpha1.Finding) bool {
+	for _, ref := range repo.OwnerReferences {
+		if ref.Kind == "Finding" && ref.UID == fnd.UID {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *GateReconciler) window() time.Duration {
+	if r.ShareWindow <= 0 {
+		return DefaultRepositoryShareWindow
+	}
+	return r.ShareWindow
 }
 
 // syncRepositoryForgeError keeps the Finding's view of its Repository's
@@ -229,7 +383,9 @@ func sameForgeError(have, want *v1alpha1.ForgeError) bool {
 // openInvestigation creates the next Investigation attempt and moves the
 // finding to Investigating; the deterministic child name makes the create
 // the lease.
-func (r *GateReconciler) openInvestigation(ctx context.Context, fnd *v1alpha1.Finding, res *forge.Resolved) error {
+func (r *GateReconciler) openInvestigation(
+	ctx context.Context, fnd *v1alpha1.Finding, res *forge.Resolved, repoName string,
+) error {
 	attempt := fnd.Status.Attempts.Investigation + 1
 	name := fmt.Sprintf("%s-inv-%d", fnd.Name, attempt)
 	inv := &v1alpha1.Investigation{
@@ -256,7 +412,7 @@ func (r *GateReconciler) openInvestigation(ctx context.Context, fnd *v1alpha1.Fi
 		Spec: v1alpha1.InvestigationSpec{
 			FindingRef:    v1alpha1.ObjectReference{Name: fnd.Name, UID: fnd.UID},
 			Attempt:       attempt,
-			RepositoryRef: &v1alpha1.LocalObjectReference{Name: fnd.Name + "-src"},
+			RepositoryRef: &v1alpha1.LocalObjectReference{Name: repoName},
 			Parameters:    r.Parameters,
 		},
 	}
@@ -384,12 +540,15 @@ func (r *GateReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		}
 		return out
 	})
+	// A Repository's state concerns every finding that owns it.
 	mapRepo := handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []ctrl.Request {
-		name := obj.GetLabels()[v1alpha1.LabelFinding]
-		if name == "" {
-			return nil
+		var out []ctrl.Request
+		for _, ref := range obj.GetOwnerReferences() {
+			if ref.Kind == "Finding" {
+				out = append(out, ctrl.Request{Namespace: obj.GetNamespace(), Name: ref.Name})
+			}
 		}
-		return []ctrl.Request{{Namespace: obj.GetNamespace(), Name: name}}
+		return out
 	})
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.Finding{}).

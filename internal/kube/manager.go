@@ -14,6 +14,7 @@ import (
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
+	toolscache "k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/tools/clientcmd"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -52,6 +53,12 @@ type Options struct {
 	// HealthAddr serves /healthz and /readyz for kubelet probes; empty
 	// disables the endpoint.
 	HealthAddr string
+	// Transforms trims the cached copies of the given kinds, replacing the
+	// default managedFields strip for each. A controller that reads only a
+	// few fields of a large kind (source-controller reads a Finding's phase)
+	// keeps only those in memory. The transform's result must hold every
+	// field the controller reads.
+	Transforms map[client.Object]toolscache.TransformFunc
 	// Log is bridged to controller-runtime's logr. nil discards.
 	Log *slog.Logger
 }
@@ -165,12 +172,16 @@ func NewManager(opts Options) (ctrl.Manager, error) {
 		}
 		mgrOpts.Cache.DefaultNamespaces = nss
 	}
+	if opts.AgentNamespace != "" || len(opts.Transforms) > 0 {
+		mgrOpts.Cache.ByObject = map[client.Object]cache.ByObject{}
+	}
 	if opts.AgentNamespace != "" {
 		agentNS := map[string]cache.Config{opts.AgentNamespace: {}}
-		mgrOpts.Cache.ByObject = map[client.Object]cache.ByObject{
-			&batchv1.Job{}: {Namespaces: agentNS},
-			&corev1.Pod{}:  {Namespaces: agentNS},
-		}
+		mgrOpts.Cache.ByObject[&batchv1.Job{}] = cache.ByObject{Namespaces: agentNS}
+		mgrOpts.Cache.ByObject[&corev1.Pod{}] = cache.ByObject{Namespaces: agentNS}
+	}
+	for obj, transform := range opts.Transforms {
+		mgrOpts.Cache.ByObject[obj] = cache.ByObject{Transform: transform}
 	}
 
 	mgr, err := ctrl.NewManager(cfg, mgrOpts)

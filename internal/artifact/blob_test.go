@@ -187,7 +187,7 @@ func TestInternalHandler(t *testing.T) {
 
 func TestRepoTarballIDsStillServe(t *testing.T) {
 	s := newStore(t)
-	info, err := s.Put("default/repo", strings.NewReader("repo tarball"))
+	info, err := s.Put("default/repo", "r@1", strings.NewReader("repo tarball"), 0)
 	if err != nil {
 		t.Fatalf("Put: %v", err)
 	}

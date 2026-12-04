@@ -218,7 +218,7 @@ func (r *RemediationReconciler) run(ctx context.Context, req ctrl.Request) (ctrl
 	switch rem.Status.Phase {
 	case v1alpha1.RunRunning:
 		if rem.Status.JobRef == nil {
-			return ctrl.Result{}, r.launch(ctx, &rem)
+			return r.launch(ctx, &rem)
 		}
 		return r.collect(ctx, &rem)
 	default:
@@ -226,30 +226,41 @@ func (r *RemediationReconciler) run(ctx context.Context, req ctrl.Request) (ctrl
 	}
 }
 
+// artifactPollInterval paces a granted run waiting for its Repository's
+// artifact to become Ready again (after a source-controller restart, it is
+// re-fetched before any Job may use it).
+const artifactPollInterval = 5 * time.Second
+
 // launch creates the remediation agent Job (credential-less artifact flow;
-// the investigation report rides along as the analysis input).
-func (r *RemediationReconciler) launch(ctx context.Context, rem *v1alpha1.Remediation) error {
+// the investigation report rides along as the analysis input). It waits
+// while the Repository's artifact is not Ready: a Job created from a stale
+// status would fetch a URL the artifact server no longer serves.
+func (r *RemediationReconciler) launch(ctx context.Context, rem *v1alpha1.Remediation) (ctrl.Result, error) {
 	var fnd v1alpha1.Finding
 	fndKey := types.NamespacedName{Namespace: rem.Namespace, Name: rem.Spec.FindingRef.Name}
 	if err := r.Get(ctx, fndKey, &fnd); err != nil {
-		return client.IgnoreNotFound(err)
+		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	var repo v1alpha1.Repository
 	repoKey := types.NamespacedName{Namespace: rem.Namespace, Name: rem.Spec.RepositoryRef.Name}
 	if err := r.Get(ctx, repoKey, &repo); err != nil {
-		return err
+		return ctrl.Result{}, err
 	}
-	if repo.Status.Artifact == nil {
-		return fmt.Errorf("repository %s has no artifact", repo.Name)
+	if !repo.ArtifactReady() {
+		if c := repo.ArtifactStalled(); c != nil {
+			return ctrl.Result{}, r.fail(ctx, rem, agentresult.OutcomePrepareFailed,
+				fmt.Sprintf("repository %s artifact unavailable (%s): %s", repo.Name, c.Reason, c.Message), nil, nil)
+		}
+		return ctrl.Result{RequeueAfter: artifactPollInterval}, nil
 	}
 	var inv v1alpha1.Investigation
 	invKey := types.NamespacedName{Namespace: rem.Namespace, Name: rem.Spec.InvestigationRef.Name}
 	if err := r.Get(ctx, invKey, &inv); err != nil {
-		return err
+		return ctrl.Result{}, err
 	}
 	handoff, err := templates.RenderFindingIssue(&fnd)
 	if err != nil {
-		return err
+		return ctrl.Result{}, err
 	}
 
 	// The spawner resolved the model to a harness (and thus a runner image and
@@ -258,7 +269,7 @@ func (r *RemediationReconciler) launch(ctx context.Context, rem *v1alpha1.Remedi
 	// runner that no longer exists.
 	harnessID := rem.Spec.Parameters.Harness
 	if harnessID == "" || !slices.Contains(r.Enabled, harnessID) {
-		return r.fail(ctx, rem, "aborted",
+		return ctrl.Result{}, r.fail(ctx, rem, "aborted",
 			fmt.Sprintf("harness %q for model %q is not enabled", harnessID, rem.Spec.Parameters.Model), nil, nil)
 	}
 
@@ -291,9 +302,9 @@ func (r *RemediationReconciler) launch(ctx context.Context, rem *v1alpha1.Remedi
 		SecretLocations: jobs.SecretLocations(&fnd),
 	})
 	if err != nil {
-		return fmt.Errorf("launch remediation job: %w", err)
+		return ctrl.Result{}, fmt.Errorf("launch remediation job: %w", err)
 	}
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	return ctrl.Result{}, retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		var cur v1alpha1.Remediation
 		if err := r.Get(ctx, client.ObjectKeyFromObject(rem), &cur); err != nil {
 			return client.IgnoreNotFound(err)
@@ -323,6 +334,13 @@ func (r *RemediationReconciler) collect(ctx context.Context, rem *v1alpha1.Remed
 		return ctrl.Result{}, nil
 	}
 	out, err := r.Runner.Result(ctx, rem.Status.JobRef.Name)
+	if ns, ok := errors.AsType[*jobs.NeverStartedError](err); ok {
+		// The pod died before the agent ran (most often the prepare step
+		// failing to fetch the artifact). That Job can never report, so the
+		// run fails and the finding re-queues within its attempt budget
+		// instead of backing off on a Job that cannot succeed.
+		return ctrl.Result{}, r.fail(ctx, rem, agentresult.OutcomePrepareFailed, ns.Detail(), nil, nil)
+	}
 	if err != nil {
 		return ctrl.Result{}, err
 	}

@@ -54,9 +54,21 @@ You only need to set `--artifact-base-url` when the Service name differs from th
   once. The investigation gate mirrors it onto the Finding, which stays `Enhanced` until someone retries it; the gate
   hands that retry on to the Repository as its `patchy.bitwisemedia.uk/retry` annotation. See
   [Forge errors](../operate/forge-errors.md).
+- **Only active findings hold an artifact**: a Repository's tarball is fetched and kept only while its finding can
+  launch an agent run without a human acting first (`Enhanced`, `Investigating`, `Queued` or `Remediating`). For any
+  other phase the artifact is dropped and the Repository reports `Ready=False` with reason `Inactive`; the pinned SHA is
+  kept. The controller watches Findings (phase and `spec.retry` changes only), so an approved, revived or retried
+  finding gets its artifact back as it re-enters an active phase. A finding's own retry also releases a stalled fetch,
+  which a remediation retry (which never passes the investigation gate) relies on.
+- **One download per commit**: Repositories pinned to the same repository and SHA share one stored tarball and one URL.
+  The file is removed when the last of them lets go.
 - **Artifact server**: serves the stored tarballs on `--artifact-addr`. The Deployment stores them in an `emptyDir`.
-  They can be rebuilt from the pinned SHA, so after a pod restart the controller downloads them again. The Service is
-  reachable only inside the cluster, and the NetworkPolicies restrict the port to the agent namespace.
+  They can be rebuilt from the pinned SHA, so after a pod restart the controller downloads them again. Until it has, the
+  Repository reports `Ready=False` with reason `ArtifactMissing` and no `status.artifact`, and the investigation and
+  remediation controllers wait for `Ready=True` before they create a Job. A run whose Job never starts its agent (the
+  `prepare` init container could not fetch the tarball, say) fails with outcome `prepare_failed`, and its finding
+  re-queues within its attempt budget. The Service is reachable only inside the cluster, and the NetworkPolicies
+  restrict the port to the agent namespace.
 - **Workspace blobs**: when `--artifact-internal-addr` is set, the internal endpoint accepts sha256-named workspace
   bundles. It verifies each digest before caching the bundle, then serves it back to agent pods from the artifact
   endpoint. A retention sweep removes bundles nobody has fetched for `--workspace-retention`.

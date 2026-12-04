@@ -408,6 +408,7 @@ type fakeCRRunner struct {
 	finishedAt time.Time
 	events     []envelope.Event
 	turns      []transcript.Turn
+	resultErr  error // returned by Result while set
 }
 
 func (f *fakeCRRunner) Create(_ context.Context, spec jobs.Spec) (string, error) {
@@ -416,6 +417,9 @@ func (f *fakeCRRunner) Create(_ context.Context, spec jobs.Spec) (string, error)
 }
 
 func (f *fakeCRRunner) Result(context.Context, string) (jobs.RunOutput, error) {
+	if f.resultErr != nil {
+		return jobs.RunOutput{}, f.resultErr
+	}
 	return jobs.RunOutput{Events: f.events, Turns: f.turns}, nil
 }
 
@@ -493,6 +497,9 @@ func runningRemediation() []client.Object {
 		Status: v1alpha1.RepositoryStatus{
 			ResolvedSHA: "abc123",
 			Artifact:    &v1alpha1.Artifact{URL: "http://arts/x.tar.gz", Digest: "d"},
+			Conditions: []metav1.Condition{{
+				Type: v1alpha1.ConditionReady, Status: metav1.ConditionTrue, Reason: "ArtifactReady",
+			}},
 		},
 	}
 	return []client.Object{fnd, rem, invChild(), repo}

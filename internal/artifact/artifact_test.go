@@ -6,6 +6,7 @@ package artifact
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ func newStore(t *testing.T) *Store {
 func TestPutGetServe(t *testing.T) {
 	s := newStore(t)
 	body := "tarball-bytes"
-	info, err := s.Put("patchy/finding-1-src", strings.NewReader(body))
+	info, err := s.Put("patchy/finding-1-src", Ref("https://github.com/acme/orders", "abc"), strings.NewReader(body), 0)
 	if err != nil {
 		t.Fatalf("Put: %v", err)
 	}
@@ -55,11 +56,11 @@ func TestPutGetServe(t *testing.T) {
 
 func TestPutReplacesAndInvalidatesOldURL(t *testing.T) {
 	s := newStore(t)
-	first, err := s.Put("k", strings.NewReader("v1"))
+	first, err := s.Put("k", "r@1", strings.NewReader("v1"), 0)
 	if err != nil {
 		t.Fatalf("Put v1: %v", err)
 	}
-	second, err := s.Put("k", strings.NewReader("v2"))
+	second, err := s.Put("k", "r@2", strings.NewReader("v2"), 0)
 	if err != nil {
 		t.Fatalf("Put v2: %v", err)
 	}
@@ -77,7 +78,7 @@ func TestPutReplacesAndInvalidatesOldURL(t *testing.T) {
 
 func TestDelete(t *testing.T) {
 	s := newStore(t)
-	info, err := s.Put("k", strings.NewReader("v"))
+	info, err := s.Put("k", "r@1", strings.NewReader("v"), 0)
 	if err != nil {
 		t.Fatalf("Put: %v", err)
 	}
@@ -99,5 +100,74 @@ func TestUnknownIDIs404(t *testing.T) {
 	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "/artifacts/deadbeef.tar.gz", nil))
 	if rr.Code != 404 {
 		t.Errorf("GET unknown artifact = %d, want 404", rr.Code)
+	}
+}
+
+// get serves the URL's path and returns the status code.
+func get(t *testing.T, s *Store, url string) int {
+	t.Helper()
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", strings.TrimPrefix(url, "http://artifacts.local"), nil))
+	return rr.Code
+}
+
+// TestSameRefIsSharedUntilLastOwnerLetsGo: owners pinned to the same
+// repository and SHA share one tarball (one download, one URL), and the file
+// outlives every owner but the last.
+func TestSameRefIsSharedUntilLastOwnerLetsGo(t *testing.T) {
+	s := newStore(t)
+	ref := Ref("https://github.com/acme/orders", "abc")
+	if _, ok := s.Adopt("a", ref); ok {
+		t.Fatal("Adopt on an empty store reported a tarball")
+	}
+	first, err := s.Put("a", ref, strings.NewReader("v"), 0)
+	if err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	shared, ok := s.Adopt("b", ref)
+	if !ok || *shared != *first {
+		t.Fatalf("Adopt = %+v (ok=%v), want the stored %+v", shared, ok, first)
+	}
+	// A racing second fetch of the same ref joins the first copy.
+	raced, err := s.Put("c", ref, strings.NewReader("v"), 0)
+	if err != nil || raced.URL != first.URL {
+		t.Fatalf("Put of a stored ref = %+v, %v; want the existing URL %s", raced, err, first.URL)
+	}
+	if _, ok := s.Adopt("d", Ref("https://github.com/acme/orders", "def")); ok {
+		t.Error("Adopt matched a different SHA")
+	}
+
+	s.Delete("a")
+	s.Delete("c")
+	if code := get(t, s, first.URL); code != 200 {
+		t.Fatalf("GET with an owner left = %d, want 200", code)
+	}
+	if got, ok := s.Get("b"); !ok || got.URL != first.URL {
+		t.Errorf("Get(b) = %+v (ok=%v), want the shared tarball", got, ok)
+	}
+	s.Delete("b")
+	if code := get(t, s, first.URL); code != 404 {
+		t.Errorf("GET after the last owner let go = %d, want 404", code)
+	}
+	if _, ok := s.Adopt("e", ref); ok {
+		t.Error("Adopt found a tarball whose owners are all gone")
+	}
+}
+
+// TestPutOverCapStoresNothing: a tarball over the cap is discarded and the
+// key keeps nothing.
+func TestPutOverCapStoresNothing(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.Put("k", "r@1", strings.NewReader(strings.Repeat("x", 17)), 16); !errors.Is(err, ErrTarballTooLarge) {
+		t.Fatalf("Put over the cap = %v, want ErrTarballTooLarge", err)
+	}
+	if _, ok := s.Get("k"); ok {
+		t.Error("over-cap tarball stored for the key")
+	}
+	if _, ok := s.Adopt("j", "r@1"); ok {
+		t.Error("over-cap tarball stored under its ref")
+	}
+	if _, err := s.Put("k", "r@1", strings.NewReader(strings.Repeat("x", 16)), 16); err != nil {
+		t.Errorf("Put at the cap = %v, want stored", err)
 	}
 }

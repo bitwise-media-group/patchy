@@ -6,6 +6,7 @@ package jobs
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -102,12 +103,7 @@ func (t *Tailer) waitForAgent(ctx context.Context, jobName string, terminated bo
 				pod.Status.Phase == corev1.PodFailed; terminal && !started {
 				// The pod died before the agent ever ran (init failure,
 				// deadline kill, eviction), so there are no logs to read.
-				reason := "no status"
-				if agent != nil && agent.State.Waiting != nil && agent.State.Waiting.Reason != "" {
-					reason = agent.State.Waiting.Reason
-				}
-				return "", fmt.Errorf("jobs: agent container of %s never started (pod phase %s, %s)",
-					jobName, pod.Status.Phase, reason)
+				return "", neverStarted(jobName, pod, agent)
 			}
 		}
 		select {
@@ -158,4 +154,62 @@ func agentStatus(pod *corev1.Pod) *corev1.ContainerStatus {
 		}
 	}
 	return nil
+}
+
+// NeverStartedError reports a Job whose pod reached a terminal phase before
+// its agent container ran: an init container failed (the prepare step could
+// not fetch the repository artifact, say), the pod hit its deadline, or it
+// was evicted. The Job can never produce a result, so the run it belongs to
+// has failed; callers match it with errors.As rather than retrying.
+type NeverStartedError struct {
+	// Job is the agent Job's name.
+	Job string
+	// PodPhase is the terminal phase the pod reached.
+	PodPhase corev1.PodPhase
+	// Reason is why the agent container was still waiting
+	// (PodInitializing, typically), or "no status".
+	Reason string
+	// InitContainer names the init container that failed, when one did.
+	InitContainer string
+	// ExitCode is that init container's exit code.
+	ExitCode int32
+	// InitReason is the kubelet's reason for that init container's exit
+	// (Error, OOMKilled, ...), when it gave one.
+	InitReason string
+}
+
+func (e *NeverStartedError) Error() string {
+	return "jobs: agent container of " + e.Job + " never started (" + e.Detail() + ")"
+}
+
+// Detail describes why the agent never ran, without the job name: the pod
+// phase and wait reason, and the failing init container's exit when there
+// was one.
+func (e *NeverStartedError) Detail() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "pod phase %s, %s", e.PodPhase, e.Reason)
+	if e.InitContainer != "" {
+		fmt.Fprintf(&b, "; init container %s exited %d", e.InitContainer, e.ExitCode)
+		if e.InitReason != "" {
+			fmt.Fprintf(&b, " (%s)", e.InitReason)
+		}
+	}
+	return b.String()
+}
+
+// neverStarted describes a terminal pod whose agent container never ran,
+// naming the first init container that exited non-zero.
+func neverStarted(jobName string, pod *corev1.Pod, agent *corev1.ContainerStatus) *NeverStartedError {
+	e := &NeverStartedError{Job: jobName, PodPhase: pod.Status.Phase, Reason: "no status"}
+	if agent != nil && agent.State.Waiting != nil && agent.State.Waiting.Reason != "" {
+		e.Reason = agent.State.Waiting.Reason
+	}
+	for i := range pod.Status.InitContainerStatuses {
+		st := &pod.Status.InitContainerStatuses[i]
+		if t := st.State.Terminated; t != nil && t.ExitCode != 0 {
+			e.InitContainer, e.ExitCode, e.InitReason = st.Name, t.ExitCode, t.Reason
+			break
+		}
+	}
+	return e
 }

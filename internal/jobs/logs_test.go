@@ -175,11 +175,25 @@ func TestResultAgentNeverStarted(t *testing.T) {
 	pod := jobPodInState(jobName, corev1.PodFailed, corev1.ContainerState{
 		Waiting: &corev1.ContainerStateWaiting{Reason: "PodInitializing"},
 	})
+	pod.Status.InitContainerStatuses = []corev1.ContainerStatus{{
+		Name: "prepare",
+		State: corev1.ContainerState{
+			Terminated: &corev1.ContainerStateTerminated{ExitCode: 22, Reason: "Error"},
+		},
+	}}
 	c := New(fake.NewClientset(bareJob(jobName), pod), testConfig(), nil)
 	c.logs = &fakeLogs{}
 
 	_, err := c.Result(context.Background(), jobName)
-	if err == nil || !strings.Contains(err.Error(), "never started") {
-		t.Fatalf("Result on a dead pod whose agent never ran = %v, want a never-started error", err)
+	ns, ok := errors.AsType[*NeverStartedError](err)
+	if !ok {
+		t.Fatalf("Result on a dead pod whose agent never ran = %v, want a *NeverStartedError", err)
+	}
+	want := "pod phase Failed, PodInitializing; init container prepare exited 22 (Error)"
+	if ns.Job != jobName || ns.Detail() != want {
+		t.Errorf("NeverStartedError = %q (job %q), want detail %q", ns.Detail(), ns.Job, want)
+	}
+	if !strings.Contains(err.Error(), "never started") {
+		t.Errorf("error = %q, want it to say the agent never started", err)
 	}
 }

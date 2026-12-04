@@ -338,9 +338,11 @@ type UsageSummary struct {
 type StageResult struct {
 	// Outcome is the envelope outcome vocabulary (ok, runtime_error, timeout,
 	// budget_exceeded, report_missing, report_invalid, commit_failed,
-	// changeset_too_large) plus "aborted" for a run killed with no envelope
-	// and "archive_failed" for a run whose required archive could not be
-	// written.
+	// changeset_too_large) plus "aborted" for a run killed with no envelope,
+	// "archive_failed" for a run whose required archive could not be
+	// written, and "prepare_failed" for a run whose agent never started (the
+	// Job's prepare step could not fetch the repository artifact, or the
+	// Repository stalled before launch).
 	Outcome string `json:"outcome"`
 	// Harness that executed the stage.
 	// +optional

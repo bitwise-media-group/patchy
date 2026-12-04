@@ -279,6 +279,7 @@ type fakeRunner struct {
 	finishedAt time.Time
 	events     []envelope.Event
 	turns      []transcript.Turn
+	resultErr  error // returned by Result while set
 }
 
 func (f *fakeRunner) Create(_ context.Context, spec jobs.Spec) (string, error) {
@@ -287,6 +288,9 @@ func (f *fakeRunner) Create(_ context.Context, spec jobs.Spec) (string, error) {
 }
 
 func (f *fakeRunner) Result(context.Context, string) (jobs.RunOutput, error) {
+	if f.resultErr != nil {
+		return jobs.RunOutput{}, f.resultErr
+	}
 	return jobs.RunOutput{Events: f.events, Turns: f.turns}, nil
 }
 
@@ -569,6 +573,9 @@ func TestLaunchUsesArtifact(t *testing.T) {
 		Status: v1alpha1.RepositoryStatus{
 			ResolvedSHA: "abc123",
 			Artifact:    &v1alpha1.Artifact{URL: "http://arts/x.tar.gz", Digest: "deadbeef"},
+			Conditions: []metav1.Condition{{
+				Type: v1alpha1.ConditionReady, Status: metav1.ConditionTrue, Reason: "ArtifactReady",
+			}},
 		},
 	}
 	runner := &fakeRunner{}
@@ -624,6 +631,9 @@ func TestLaunchSurvivesStalledRollupCache(t *testing.T) {
 		Status: v1alpha1.RepositoryStatus{
 			ResolvedSHA: "abc123",
 			Artifact:    &v1alpha1.Artifact{URL: "http://arts/x.tar.gz", Digest: "deadbeef"},
+			Conditions: []metav1.Condition{{
+				Type: v1alpha1.ConditionReady, Status: metav1.ConditionTrue, Reason: "ArtifactReady",
+			}},
 		},
 	}
 	runner := &fakeRunner{}
@@ -632,7 +642,10 @@ func TestLaunchSurvivesStalledRollupCache(t *testing.T) {
 	r.calibrationTimeout = 20 * time.Millisecond
 
 	done := make(chan error, 1)
-	go func() { done <- r.launch(t.Context(), inv) }()
+	go func() {
+		_, err := r.launch(t.Context(), inv)
+		done <- err
+	}()
 
 	select {
 	case err := <-done:

@@ -17,6 +17,13 @@ import (
 	"github.com/bitwise-media-group/patchy/internal/model"
 )
 
+// OutcomePrepareFailed is the run outcome when the agent could not be given
+// its workspace: the Job's pod ended before the agent container ran (the
+// prepare init container could not fetch the repository artifact, or the pod
+// was evicted or hit its deadline), or the Repository stalled before the Job
+// could be created. The run fails within its attempt budget like any other.
+const OutcomePrepareFailed = "prepare_failed"
+
 // Size caps (bytes) for CRD string fields.
 const (
 	maxReport = 65536

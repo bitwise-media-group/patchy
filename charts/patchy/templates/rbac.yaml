@@ -67,10 +67,12 @@ creates one).
 {{- else if eq . "source-controller" }}
 {{- /*
 Validates Forge credentials, resolves and pins Repositories, and serves the
-artifact tarballs. Writes only Forge/Repository status.
+artifact tarballs. Writes only Forge/Repository status. Findings are
+read-only: a Repository's artifact is held only while its finding can launch
+a run (Enhanced, Investigating, Queued, Remediating).
 */ -}}
 - apiGroups: [patchy.bitwisemedia.uk]
-  resources: [forges, repositories]
+  resources: [forges, repositories, findings]
   verbs: [get, list, watch]
 - apiGroups: [patchy.bitwisemedia.uk]
   resources: [forges/status, repositories/status]

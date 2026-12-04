@@ -16,7 +16,10 @@ import (
 
 	"github.com/spf13/cobra"
 	"golang.org/x/sync/errgroup"
+	toolscache "k8s.io/client-go/tools/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/internal/artifact"
 	"github.com/bitwise-media-group/patchy/internal/cli"
 	"github.com/bitwise-media-group/patchy/internal/controller/source"
@@ -121,7 +124,11 @@ func serve(ctx context.Context, opts *cli.Options) error {
 		LeaderElectionNamespace: namespace,
 		Namespaces:              []string{namespace},
 		HealthAddr:              opts.String("health-addr"),
-		Log:                     log,
+		// The Repository reconciler reads a Finding's phase and retry only.
+		Transforms: map[client.Object]toolscache.TransformFunc{
+			&v1alpha1.Finding{}: source.FindingCacheTransform,
+		},
+		Log: log,
 	})
 	if err != nil {
 		return err

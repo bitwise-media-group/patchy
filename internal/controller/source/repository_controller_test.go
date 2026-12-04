@@ -29,6 +29,7 @@ type fakeForgeClient struct {
 	headSHA       string
 	tarball       string
 	headCalls     int
+	tarballCalls  int
 	headErr       error // returned by HeadSHA while set
 }
 
@@ -45,6 +46,7 @@ func (f *fakeForgeClient) HeadSHA(context.Context, ghclient.Repo, string) (strin
 }
 
 func (f *fakeForgeClient) Tarball(context.Context, ghclient.Repo, string) (io.ReadCloser, error) {
+	f.tarballCalls++
 	return io.NopCloser(strings.NewReader(f.tarball)), nil
 }
 
@@ -71,7 +73,7 @@ func harness(t *testing.T, gh *fakeForgeClient, objs ...client.Object) (*Reposit
 	c := fake.NewClientBuilder().
 		WithScheme(kube.Scheme()).
 		WithObjects(objs...).
-		WithStatusSubresource(&v1alpha1.Repository{}, &v1alpha1.Forge{}).
+		WithStatusSubresource(&v1alpha1.Repository{}, &v1alpha1.Forge{}, &v1alpha1.Finding{}).
 		Build()
 	store, err := artifact.NewStore(t.TempDir(), "http://arts.local")
 	if err != nil {

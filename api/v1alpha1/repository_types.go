@@ -4,6 +4,7 @@
 package v1alpha1
 
 import (
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -93,6 +94,26 @@ type Repository struct {
 	Spec RepositorySpec `json:"spec"`
 	// +optional
 	Status RepositoryStatus `json:"status,omitempty"`
+}
+
+// ArtifactReady reports whether the Repository's artifact can be fetched: the
+// source-controller has published one and says it is Ready. A Repository
+// whose status still names an artifact but is not Ready (the store lost it
+// in a restart, or its finding no longer needs it) must not be handed to an
+// agent Job, whose fetch would fail.
+func (r *Repository) ArtifactReady() bool {
+	return r.Status.Artifact != nil && meta.IsStatusConditionTrue(r.Status.Conditions, ConditionReady)
+}
+
+// ArtifactStalled returns the Repository's Stalled condition when it is
+// True: the fetch waits for a human (a forge error past its retry window, or
+// an artifact over the size cap). It returns nil otherwise.
+func (r *Repository) ArtifactStalled() *metav1.Condition {
+	c := meta.FindStatusCondition(r.Status.Conditions, ConditionStalled)
+	if c == nil || c.Status != metav1.ConditionTrue {
+		return nil
+	}
+	return c
 }
 
 // +kubebuilder:object:root=true

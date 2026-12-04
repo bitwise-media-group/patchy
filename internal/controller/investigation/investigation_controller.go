@@ -6,6 +6,7 @@ package investigation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -181,7 +182,7 @@ func (r *InvestigationReconciler) run(ctx context.Context, req ctrl.Request) (ct
 	switch inv.Status.Phase {
 	case v1alpha1.RunRunning:
 		if inv.Status.JobRef == nil {
-			return ctrl.Result{}, r.launch(ctx, &inv)
+			return r.launch(ctx, &inv)
 		}
 		return r.collect(ctx, &inv)
 	default:
@@ -189,27 +190,38 @@ func (r *InvestigationReconciler) run(ctx context.Context, req ctrl.Request) (ct
 	}
 }
 
-// launch creates the agent Job for a granted investigation.
-func (r *InvestigationReconciler) launch(ctx context.Context, inv *v1alpha1.Investigation) error {
+// artifactPollInterval paces a granted run waiting for its Repository's
+// artifact to become Ready again (after a source-controller restart, it is
+// re-fetched before any Job may use it).
+const artifactPollInterval = 5 * time.Second
+
+// launch creates the agent Job for a granted investigation. It waits while
+// the Repository's artifact is not Ready: a Job created from a stale status
+// would fetch a URL the artifact server no longer serves.
+func (r *InvestigationReconciler) launch(ctx context.Context, inv *v1alpha1.Investigation) (ctrl.Result, error) {
 	var fnd v1alpha1.Finding
 	fndKey := types.NamespacedName{Namespace: inv.Namespace, Name: inv.Spec.FindingRef.Name}
 	if err := r.Get(ctx, fndKey, &fnd); err != nil {
-		return client.IgnoreNotFound(err)
+		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	var repo v1alpha1.Repository
 	if inv.Spec.RepositoryRef == nil {
-		return r.fail(ctx, inv, &fnd, "aborted", "investigation has no repository artifact", nil, nil)
+		return ctrl.Result{}, r.fail(ctx, inv, &fnd, "aborted", "investigation has no repository artifact", nil, nil)
 	}
 	repoKey := types.NamespacedName{Namespace: inv.Namespace, Name: inv.Spec.RepositoryRef.Name}
 	if err := r.Get(ctx, repoKey, &repo); err != nil {
-		return err
+		return ctrl.Result{}, err
 	}
-	if repo.Status.Artifact == nil {
-		return fmt.Errorf("repository %s has no artifact yet", repo.Name)
+	if !repo.ArtifactReady() {
+		if c := repo.ArtifactStalled(); c != nil {
+			return ctrl.Result{}, r.fail(ctx, inv, &fnd, agentresult.OutcomePrepareFailed,
+				fmt.Sprintf("repository %s artifact unavailable (%s): %s", repo.Name, c.Reason, c.Message), nil, nil)
+		}
+		return ctrl.Result{RequeueAfter: artifactPollInterval}, nil
 	}
 	handoff, err := templates.RenderFindingIssue(&fnd)
 	if err != nil {
-		return err
+		return ctrl.Result{}, err
 	}
 
 	repoName := ""
@@ -236,10 +248,10 @@ func (r *InvestigationReconciler) launch(ctx context.Context, inv *v1alpha1.Inve
 		SecretLocations: jobs.SecretLocations(&fnd),
 	})
 	if err != nil {
-		return fmt.Errorf("launch investigation job: %w", err)
+		return ctrl.Result{}, fmt.Errorf("launch investigation job: %w", err)
 	}
 
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	return ctrl.Result{}, retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		var cur v1alpha1.Investigation
 		if err := r.Get(ctx, client.ObjectKeyFromObject(inv), &cur); err != nil {
 			return client.IgnoreNotFound(err)
@@ -273,6 +285,18 @@ func (r *InvestigationReconciler) collect(ctx context.Context, inv *v1alpha1.Inv
 	}
 
 	out, err := r.Runner.Result(ctx, inv.Status.JobRef.Name)
+	if ns, ok := errors.AsType[*jobs.NeverStartedError](err); ok {
+		// The pod died before the agent ran (most often the prepare step
+		// failing to fetch the artifact). That Job can never report, so the
+		// run fails and the finding re-queues within its attempt budget
+		// instead of backing off on a Job that cannot succeed.
+		var fnd v1alpha1.Finding
+		key := types.NamespacedName{Namespace: inv.Namespace, Name: inv.Spec.FindingRef.Name}
+		if err := r.Get(ctx, key, &fnd); err != nil {
+			return ctrl.Result{}, client.IgnoreNotFound(err)
+		}
+		return ctrl.Result{}, r.fail(ctx, inv, &fnd, agentresult.OutcomePrepareFailed, ns.Detail(), nil, nil)
+	}
 	if err != nil {
 		return ctrl.Result{}, err
 	}

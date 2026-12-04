@@ -11,12 +11,15 @@ import (
 	"log/slog"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
@@ -79,7 +82,22 @@ func (r *RepositoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, nil
 	}
 
-	if res, held := r.held(ctx, &repo); held {
+	fnd, needed, err := r.needed(ctx, &repo)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if !needed {
+		return ctrl.Result{}, r.release(ctx, &repo)
+	}
+
+	info, stored, err := r.withdrawLost(ctx, &repo, req.String())
+	if kerrors.IsConflict(err) {
+		return ctrl.Result{Requeue: true}, nil
+	} else if err != nil {
+		return ctrl.Result{}, err
+	}
+
+	if res, held := r.held(ctx, &repo, fnd); held {
 		return res, nil
 	}
 
@@ -93,24 +111,20 @@ func (r *RepositoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return r.forgeFailed(ctx, &repo, "CredentialInvalid", err)
 	}
 
-	// Pin the SHA exactly once: investigation and remediation must see the
-	// same tree, and it is the eventual push base.
-	sha := repo.Status.ResolvedSHA
-	if sha == "" {
-		branch := repo.Spec.Ref.Branch
-		if branch == "" {
-			if branch, err = gh.DefaultBranch(ctx, res.Repo); err != nil {
-				return r.forgeFailed(ctx, &repo, "ResolveFailed", err)
-			}
-		}
-		if sha, err = gh.HeadSHA(ctx, res.Repo, branch); err != nil {
-			return r.forgeFailed(ctx, &repo, "ResolveFailed", err)
-		}
+	sha, err := pinSHA(ctx, &repo, gh, res)
+	if err != nil {
+		return r.forgeFailed(ctx, &repo, "ResolveFailed", err)
 	}
 
-	info, ok := r.Artifacts.Get(req.String())
-	if !ok || repo.Status.Artifact == nil || repo.Status.Artifact.Digest != info.Digest {
-		if info, err = r.fetch(ctx, gh, res, sha, req.String()); err != nil {
+	// A copy at the same repository and SHA, fetched for another finding's
+	// Repository, is shared rather than downloaded again.
+	fetched := false
+	if !stored {
+		info, stored = r.Artifacts.Adopt(req.String(), artifact.Ref(repo.Spec.URL, sha))
+	}
+	if !stored {
+		fetched = true
+		if info, err = r.fetch(ctx, gh, res, sha, artifact.Ref(repo.Spec.URL, sha), req.String()); err != nil {
 			if tooBig, ok := errors.AsType[*tooLargeError](err); ok {
 				return ctrl.Result{}, r.stall(ctx, &repo, sha, tooBig)
 			}
@@ -121,14 +135,59 @@ func (r *RepositoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		}
 	}
 
-	now := metav1.Now()
+	return r.publish(ctx, &repo, res, sha, info, fetched)
+}
+
+// pinSHA returns the Repository's commit: the one already pinned, or the
+// branch head, resolved exactly once. Investigation and remediation must see
+// the same tree, and it is the eventual push base.
+func pinSHA(ctx context.Context, repo *v1alpha1.Repository, gh forgeClient, res *forge.Resolved) (string, error) {
+	if sha := repo.Status.ResolvedSHA; sha != "" {
+		return sha, nil
+	}
+	branch := repo.Spec.Ref.Branch
+	if branch == "" {
+		var err error
+		if branch, err = gh.DefaultBranch(ctx, res.Repo); err != nil {
+			return "", err
+		}
+	}
+	return gh.HeadSHA(ctx, res.Repo, branch)
+}
+
+// withdrawLost returns what the store holds for key. When the status
+// advertises an artifact the store does not hold (after a restart it is
+// empty while the status still names the old URL as Ready), it withdraws it
+// first, so no run launches from a URL that would 404 while the fetch is
+// retried or backs off.
+func (r *RepositoryReconciler) withdrawLost(
+	ctx context.Context, repo *v1alpha1.Repository, key string,
+) (*artifact.Info, bool, error) {
+	info, stored := r.Artifacts.Get(key)
+	if a := repo.Status.Artifact; a != nil && (!stored || a.URL != info.URL || a.Digest != info.Digest) {
+		if err := r.markMissing(ctx, repo); err != nil {
+			return nil, false, err
+		}
+	}
+	return info, stored, nil
+}
+
+// publish records the served artifact on the Repository's status, writing
+// only when something changed.
+func (r *RepositoryReconciler) publish(
+	ctx context.Context, repo *v1alpha1.Repository, res *forge.Resolved, sha string, info *artifact.Info, fetched bool,
+) (ctrl.Result, error) {
+	before := repo.Status.DeepCopy()
+	// The API keeps whole seconds: compare at the precision it stores, or
+	// every pass would see a "changed" timestamp and write it again.
+	fetchedAt := metav1.NewTime(info.FetchedAt).Rfc3339Copy()
 	repo.Status.ResolvedSHA = sha
 	repo.Status.Forge = &v1alpha1.LocalObjectReference{Name: res.Forge.Name}
 	repo.Status.Artifact = &v1alpha1.Artifact{
 		URL:           info.URL,
 		Digest:        info.Digest,
 		SizeBytes:     info.Size,
-		LastFetchedAt: &now,
+		LastFetchedAt: &fetchedAt,
 	}
 	meta.SetStatusCondition(&repo.Status.Conditions, metav1.Condition{
 		Type:               v1alpha1.ConditionReady,
@@ -139,18 +198,118 @@ func (r *RepositoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	meta.RemoveStatusCondition(&repo.Status.Conditions, v1alpha1.ConditionStalled)
 	repo.Status.ForgeError = nil
 	repo.Status.ObservedGeneration = repo.Generation
-	if err := r.Status().Update(ctx, &repo); err != nil {
+	// Every status write is a watch event that reconciles this Repository
+	// again, so an unchanged status is not written: writing it anyway (a
+	// fresh timestamp each pass) re-queued the object forever and starved
+	// the Repositories that did need a fetch.
+	if equality.Semantic.DeepEqual(before, &repo.Status) {
+		return ctrl.Result{}, nil
+	}
+	if err := r.Status().Update(ctx, repo); err != nil {
 		if kerrors.IsConflict(err) {
 			return ctrl.Result{Requeue: true}, nil
 		}
 		return ctrl.Result{}, err
 	}
-	r.log().LogAttrs(ctx, slog.LevelInfo, "repository artifact ready",
-		slog.String("repository", req.String()),
-		slog.String("sha", sha),
-		slog.Int64("bytes", info.Size))
+	if fetched {
+		r.log().LogAttrs(ctx, slog.LevelInfo, "repository artifact ready",
+			slog.String("repository", repo.Namespace+"/"+repo.Name),
+			slog.String("sha", sha),
+			slog.Int64("bytes", info.Size))
+	}
 	return ctrl.Result{}, nil
 }
+
+// activePhases are the Finding phases from which a run can launch without a
+// human acting first: the investigation gate (Enhanced, including a retried
+// or rechecked finding), a granted investigation (Investigating), the
+// remediation scheduler (Queued) and a granted remediation (Remediating).
+// Every other phase reaches one of these only through a gate (approval,
+// revival, retry), whose phase change re-requests the artifact.
+var activePhases = map[v1alpha1.Phase]bool{
+	v1alpha1.PhaseEnhanced:      true,
+	v1alpha1.PhaseInvestigating: true,
+	v1alpha1.PhaseQueued:        true,
+	v1alpha1.PhaseRemediating:   true,
+}
+
+// needed reports whether the Repository's artifact must be held, and returns
+// its owning Finding when it has one. A Repository with no Finding owner is
+// always held (nothing says it is idle). One whose owner is gone, or is not
+// in an active phase, is not: its artifact is dropped, and fetched again
+// when the finding returns to an active phase.
+func (r *RepositoryReconciler) needed(ctx context.Context, repo *v1alpha1.Repository) (*v1alpha1.Finding, bool, error) {
+	ref := metav1.GetControllerOf(repo)
+	if ref == nil || ref.Kind != "Finding" || ref.APIVersion != v1alpha1.GroupVersion.String() {
+		return nil, true, nil
+	}
+	var fnd v1alpha1.Finding
+	if err := r.Get(ctx, types.NamespacedName{Namespace: repo.Namespace, Name: ref.Name}, &fnd); err != nil {
+		if kerrors.IsNotFound(err) {
+			return nil, false, nil // garbage collection takes the Repository next
+		}
+		return nil, false, err
+	}
+	if fnd.UID != ref.UID {
+		return nil, false, nil
+	}
+	return &fnd, activePhases[fnd.Status.Phase], nil
+}
+
+// release drops the artifact of a Repository whose finding cannot launch a
+// run, and says so on its status: no artifact, Ready=False (Inactive). The
+// pinned SHA, and any forge error a human must still see, are kept.
+func (r *RepositoryReconciler) release(ctx context.Context, repo *v1alpha1.Repository) error {
+	key := repo.Namespace + "/" + repo.Name
+	_, stored := r.Artifacts.Get(key)
+	r.Artifacts.Delete(key)
+	before := repo.Status.DeepCopy()
+	repo.Status.Artifact = nil
+	meta.SetStatusCondition(&repo.Status.Conditions, metav1.Condition{
+		Type:               v1alpha1.ConditionReady,
+		Status:             metav1.ConditionFalse,
+		Reason:             ReasonInactive,
+		Message:            "the finding cannot launch a run; the artifact is fetched again when it can",
+		ObservedGeneration: repo.Generation,
+	})
+	if equality.Semantic.DeepEqual(before, &repo.Status) {
+		return nil
+	}
+	if err := r.Status().Update(ctx, repo); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	if stored {
+		r.log().LogAttrs(ctx, slog.LevelInfo, "repository artifact released",
+			slog.String("repository", key))
+	}
+	return nil
+}
+
+// markMissing withdraws an artifact the store no longer holds (a restart
+// emptied it): no artifact, Ready=False (ArtifactMissing), until the fetch
+// that follows publishes a fresh one.
+func (r *RepositoryReconciler) markMissing(ctx context.Context, repo *v1alpha1.Repository) error {
+	repo.Status.Artifact = nil
+	meta.SetStatusCondition(&repo.Status.Conditions, metav1.Condition{
+		Type:               v1alpha1.ConditionReady,
+		Status:             metav1.ConditionFalse,
+		Reason:             ReasonArtifactMissing,
+		Message:            "the artifact store no longer holds this artifact; fetching it again",
+		ObservedGeneration: repo.Generation,
+	})
+	return r.Status().Update(ctx, repo)
+}
+
+// Ready condition reasons for a Repository with no artifact to serve.
+const (
+	// ReasonInactive: the owning finding is in a phase that cannot launch a
+	// run, so no artifact is held.
+	ReasonInactive = "Inactive"
+	// ReasonArtifactMissing: the status named an artifact the store no
+	// longer holds (the source-controller restarted); it is being fetched
+	// again.
+	ReasonArtifactMissing = "ArtifactMissing"
+)
 
 // tooLargeError marks a tarball over the cap: a stall, not a retry.
 type tooLargeError struct{ max int64 }
@@ -166,9 +325,9 @@ type downloadError struct{ err error }
 func (e *downloadError) Error() string { return e.err.Error() }
 func (e *downloadError) Unwrap() error { return e.err }
 
-// fetch downloads the tarball at sha and stores it under key.
+// fetch downloads the tarball at sha and stores it for key under ref.
 func (r *RepositoryReconciler) fetch(
-	ctx context.Context, gh forgeClient, res *forge.Resolved, sha, key string,
+	ctx context.Context, gh forgeClient, res *forge.Resolved, sha, ref, key string,
 ) (*artifact.Info, error) {
 	rc, err := gh.Tarball(ctx, res.Repo, sha)
 	if err != nil {
@@ -179,15 +338,12 @@ func (r *RepositoryReconciler) fetch(
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxArtifactBytes
 	}
-	info, err := r.Artifacts.Put(key, io.LimitReader(rc, maxBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if info.Size > maxBytes {
+	info, err := r.Artifacts.Put(key, ref, rc, maxBytes)
+	if errors.Is(err, artifact.ErrTarballTooLarge) {
 		r.Artifacts.Delete(key)
 		return nil, &tooLargeError{max: maxBytes}
 	}
-	return info, nil
+	return info, err
 }
 
 // forgeClient is the subset of ghclient.Client the reconciler needs; tests
@@ -281,13 +437,16 @@ func (r *RepositoryReconciler) forgeFailed(
 
 // held reports whether the Repository must not call the forge yet: its
 // failing fetch is still backing off, or has stalled with no human retry
-// since.
-func (r *RepositoryReconciler) held(ctx context.Context, repo *v1alpha1.Repository) (ctrl.Result, bool) {
+// since. The retry is the gate's annotation, or the owning finding's own
+// spec.retry (which a remediation retry, never passing the gate, relies on).
+func (r *RepositoryReconciler) held(
+	ctx context.Context, repo *v1alpha1.Repository, fnd *v1alpha1.Finding,
+) (ctrl.Result, bool) {
 	fe := repo.Status.ForgeError
 	switch {
 	case fe == nil:
 		return ctrl.Result{}, false
-	case fe.Stalled() && !retryRequested(repo, fe):
+	case fe.Stalled() && !retryRequested(repo, fe) && !v1alpha1.ForgeRetryRequested(fnd, fe):
 		return ctrl.Result{}, true
 	case fe.Stalled():
 		r.log().LogAttrs(ctx, slog.LevelInfo, "retrying stalled repository fetch",
@@ -342,14 +501,30 @@ func (r *RepositoryReconciler) stall(ctx context.Context, repo *v1alpha1.Reposit
 	return nil
 }
 
-// SetupWithManager wires the reconciler: its own kind, plus a Forge watch
-// that re-queues every Repository in the namespace. A Forge created or
-// re-scoped after ingest must resolve previously-unresolvable repositories
-// without human action.
+// SetupWithManager wires the reconciler: its own kind; a Forge watch that
+// re-queues every Repository in the namespace (a Forge created or re-scoped
+// after ingest must resolve previously-unresolvable repositories without
+// human action); and a Finding watch that re-queues a finding's Repository
+// when its phase or retry changes, so the artifact is fetched as the finding
+// becomes able to launch a run and dropped when it no longer is.
 func (r *RepositoryReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	mapForge := func(ctx context.Context, obj client.Object) []ctrl.Request {
 		var repos v1alpha1.RepositoryList
 		if err := mgr.GetClient().List(ctx, &repos, client.InNamespace(obj.GetNamespace())); err != nil {
+			return nil
+		}
+		out := make([]ctrl.Request, 0, len(repos.Items))
+		for i := range repos.Items {
+			out = append(out, ctrl.Request{
+				Namespace: repos.Items[i].Namespace,
+				Name:      repos.Items[i].Name})
+		}
+		return out
+	}
+	mapFinding := func(ctx context.Context, obj client.Object) []ctrl.Request {
+		var repos v1alpha1.RepositoryList
+		if err := mgr.GetClient().List(ctx, &repos, client.InNamespace(obj.GetNamespace()),
+			client.MatchingLabels{v1alpha1.LabelFinding: obj.GetName()}); err != nil {
 			return nil
 		}
 		out := make([]ctrl.Request, 0, len(repos.Items))
@@ -367,8 +542,56 @@ func (r *RepositoryReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&v1alpha1.Repository{}).
 		Watches(&v1alpha1.Forge{}, handler.EnqueueRequestsFromMapFunc(mapForge),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Watches(&v1alpha1.Finding{}, handler.EnqueueRequestsFromMapFunc(mapFinding),
+			builder.WithPredicates(FindingChangePredicate())).
 		Named("repository").
 		Complete(r)
+}
+
+// FindingChangePredicate passes the Finding updates the Repository
+// reconciler acts on: a phase change, or a new spec.retry. Creates and
+// deletes pass nothing: a new finding has no Repository yet, and a deleted
+// one takes its Repository with it (whose own delete event cleans up).
+func FindingChangePredicate() predicate.Predicate {
+	return predicate.Funcs{
+		CreateFunc:  func(event.CreateEvent) bool { return false },
+		DeleteFunc:  func(event.DeleteEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			old, okOld := e.ObjectOld.(*v1alpha1.Finding)
+			cur, okNew := e.ObjectNew.(*v1alpha1.Finding)
+			if !okOld || !okNew {
+				return false
+			}
+			return old.Status.Phase != cur.Status.Phase ||
+				!equality.Semantic.DeepEqual(old.Spec.Retry, cur.Spec.Retry)
+		},
+	}
+}
+
+// FindingCacheTransform trims a cached Finding to what the Repository
+// reconciler reads: identity, spec.retry and status.phase. The
+// source-controller never writes Findings, and a full Finding (alerts,
+// enrichments, phase history) would otherwise cost it the same informer
+// memory the finding-heavy controllers pay.
+func FindingCacheTransform(obj any) (any, error) {
+	fnd, ok := obj.(*v1alpha1.Finding)
+	if !ok {
+		return obj, nil
+	}
+	return &v1alpha1.Finding{
+		TypeMeta:          fnd.TypeMeta,
+		Name:              fnd.Name,
+		Namespace:         fnd.Namespace,
+		UID:               fnd.UID,
+		ResourceVersion:   fnd.ResourceVersion,
+		Generation:        fnd.Generation,
+		CreationTimestamp: fnd.CreationTimestamp,
+		DeletionTimestamp: fnd.DeletionTimestamp,
+		Labels:            fnd.Labels,
+		Spec:              v1alpha1.FindingSpec{Retry: fnd.Spec.Retry},
+		Status:            v1alpha1.FindingStatus{Phase: fnd.Status.Phase},
+	}, nil
 }
 
 func (r *RepositoryReconciler) log() *slog.Logger {

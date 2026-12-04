@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.16.2](https://github.com/bitwise-media-group/patchy/compare/v0.16.1...v0.16.2) (2026-12-04)
+
+
+### Features
+
+* pace GitHub writes, wait out rate limits, and show held work ([1c773c0](https://github.com/bitwise-media-group/patchy/commit/1c773c04d0496f4f086bc698b570aac0e3411bdb)), closes [#755](https://github.com/bitwise-media-group/patchy/issues/755)
+* report everything wrong with a finding as one list of problems ([842b374](https://github.com/bitwise-media-group/patchy/commit/842b37429a4eb43f81be73379804abdd6e1d4a64))
+* report forge errors on integrations and backfills ([af1f350](https://github.com/bitwise-media-group/patchy/commit/af1f3500a5584765d0abc2410b72afb6b1c92c5b))
+* say why a finding stopped on every tab of its status page ([f3489cb](https://github.com/bitwise-media-group/patchy/commit/f3489cbc60f22dc3c6153f6af6157d21013d5fc4))
+* surface forge errors and wait for a human retry instead of looping ([6709105](https://github.com/bitwise-media-group/patchy/commit/6709105c20fdcd79c17f4d84848914730368c68f)), closes [#756](https://github.com/bitwise-media-group/patchy/issues/756)
+
+
+### Bug Fixes
+
+* **backfill:** skip repositories the forge refuses to list ([2131737](https://github.com/bitwise-media-group/patchy/commit/2131737eeec7d8be1bdea179f9a988531e968e41)), closes [#762](https://github.com/bitwise-media-group/patchy/issues/762)
+* **deps:** update aws-sdk-go-v2 monorepo ([#749](https://github.com/bitwise-media-group/patchy/issues/749)) ([7f50753](https://github.com/bitwise-media-group/patchy/commit/7f50753a16bdbebd4119797b22c977c26212b5ee))
+* **deps:** update aws-sdk-go-v2 monorepo ([#772](https://github.com/bitwise-media-group/patchy/issues/772)) ([aa590bc](https://github.com/bitwise-media-group/patchy/commit/aa590bcf5de2bea3e0ebe8618d2695614cb7e693))
+* **deps:** update dependency jdx/mise to v2026.11.15 ([#754](https://github.com/bitwise-media-group/patchy/issues/754)) ([e1d55a8](https://github.com/bitwise-media-group/patchy/commit/e1d55a8236940a554bfed813b713de890513654b))
+* **deps:** update dependency jdx/mise to v2026.11.16 ([#768](https://github.com/bitwise-media-group/patchy/issues/768)) ([b806f6f](https://github.com/bitwise-media-group/patchy/commit/b806f6f97a1b1b060c2dd612c8939ed825cd7081))
+* **deps:** update dependency jdx/mise to v2026.12.0 ([#773](https://github.com/bitwise-media-group/patchy/issues/773)) ([cbede57](https://github.com/bitwise-media-group/patchy/commit/cbede570bf94e85b485adb48848e4daf214db47d))
+* **deps:** update jdx/mise-action action to v5.4.0 ([#752](https://github.com/bitwise-media-group/patchy/issues/752)) ([f8c5bda](https://github.com/bitwise-media-group/patchy/commit/f8c5bda0c0db942cb7fcc5677f95d6337ec760be))
+* **deps:** update module charm.land/glamour/v2 to v2.1.0 ([#774](https://github.com/bitwise-media-group/patchy/issues/774)) ([176d2d5](https://github.com/bitwise-media-group/patchy/commit/176d2d573218b7ef7e96974506fb5be7f3926bc8))
+* **deps:** update module github.com/aws/aws-sdk-go-v2/service/s3 to v1.117.0 ([#758](https://github.com/bitwise-media-group/patchy/issues/758)) ([c476467](https://github.com/bitwise-media-group/patchy/commit/c476467b751e13447c01666ff1830397715f3f77))
+* **deps:** update module github.com/aws/smithy-go to v1.28.12 ([#750](https://github.com/bitwise-media-group/patchy/issues/750)) ([8ed0455](https://github.com/bitwise-media-group/patchy/commit/8ed0455c6a1c2f64dca9b3b0406de6f31ad3ce55))
+* **jobs:** keep tracked files that match .gitignore in the agent's base commit ([4afb4f2](https://github.com/bitwise-media-group/patchy/commit/4afb4f2a43b29820d65fe5e668797bf57de9f376)), closes [#760](https://github.com/bitwise-media-group/patchy/issues/760)
+* **reset:** finish the demo reset and report what it left behind ([ce49683](https://github.com/bitwise-media-group/patchy/commit/ce496833146df92630565eb502212927178a4feb)), closes [#763](https://github.com/bitwise-media-group/patchy/issues/763)
+* **webhook:** recover alerts whose fetch fails after the delivery ([3a4a4f5](https://github.com/bitwise-media-group/patchy/commit/3a4a4f5aee49dbdbef59aa1165b961b8b2c31ca8)), closes [#761](https://github.com/bitwise-media-group/patchy/issues/761)
+
 ## [0.16.1](https://github.com/bitwise-media-group/patchy/compare/v0.16.0...v0.16.1) (2026-11-29)
 
 

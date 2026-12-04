@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.16.3](https://github.com/bitwise-media-group/patchy/compare/v0.16.2...v0.16.3) (2026-12-04)
+
+
+### Features
+
+* **investigation-controller:** share one Repository per repository and branch ([fbf4f82](https://github.com/bitwise-media-group/patchy/commit/fbf4f82dbcc403b48edddf8a5d3c513ebda2f3b2))
+
+
+### Bug Fixes
+
+* **deps:** update aws-sdk-go-v2 monorepo ([#780](https://github.com/bitwise-media-group/patchy/issues/780)) ([ed6a025](https://github.com/bitwise-media-group/patchy/commit/ed6a025166cd38d0c6dd6b8870e888a102ce952b))
+* **ghclient:** treat an alert a human already closed as dismissed ([27adcc5](https://github.com/bitwise-media-group/patchy/commit/27adcc522a0ac7817c6987b545c78b8e46a10bcf)), closes [#776](https://github.com/bitwise-media-group/patchy/issues/776)
+* **source-controller:** keep artifacts in step with the store and fail runs whose agent never starts ([16bbbb8](https://github.com/bitwise-media-group/patchy/commit/16bbbb81cd01f3e94297abecf29dcf94b6ce3708)), closes [#778](https://github.com/bitwise-media-group/patchy/issues/778)
+* **source-controller:** withdraw every lost artifact before the first download ([fe33a6f](https://github.com/bitwise-media-group/patchy/commit/fe33a6fa34617e0cd891432d4c8460a2c606dcfa)), closes [#778](https://github.com/bitwise-media-group/patchy/issues/778)
+
 ## [0.16.2](https://github.com/bitwise-media-group/patchy/compare/v0.16.1...v0.16.2) (2026-12-04)
 
 

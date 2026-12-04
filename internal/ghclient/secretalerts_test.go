@@ -109,21 +109,93 @@ func TestGetSecretAlertFallsBackToFirstLocation(t *testing.T) {
 	}
 }
 
+// A resolution reads the alert first and patches only an open one, so a
+// human's earlier resolution stands.
 func TestResolveSecretAlert(t *testing.T) {
-	mux, c := newFakeClient(t)
-	mux.HandleFunc("PATCH /repos/o/r/secret-scanning/alerts/3", func(w http.ResponseWriter, r *http.Request) {
-		want := map[string]any{
-			"state":              "resolved",
-			"resolution":         "used_in_tests",
-			"resolution_comment": "test fixture",
-		}
-		if body := decodeBody[map[string]any](t, r); !reflect.DeepEqual(body, want) {
-			t.Errorf("resolve request = %v, want %v", body, want)
-		}
-		writeJSON(t, w, `{"number":3,"state":"resolved","secret":"`+fakeSecretValue+`"}`)
-	})
-	if err := c.ResolveSecretAlert(context.Background(), testRepo, 3, "used_in_tests", "test fixture"); err != nil {
-		t.Fatalf("ResolveSecretAlert() error = %v", err)
+	tests := []struct {
+		name      string
+		getStatus int
+		state     string
+		wantPatch bool
+	}{
+		{name: "open alert is resolved", getStatus: http.StatusOK, state: "open", wantPatch: true},
+		{name: "human-resolved alert is kept", getStatus: http.StatusOK, state: "resolved"},
+		{name: "missing alert is success", getStatus: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mux, c := newFakeClient(t)
+			mux.HandleFunc("GET /repos/o/r/secret-scanning/alerts/3", func(w http.ResponseWriter, r *http.Request) {
+				if !requireHidden(t, w, r) {
+					return
+				}
+				if tt.getStatus != http.StatusOK {
+					http.Error(w, `{"message":"Not Found"}`, tt.getStatus)
+					return
+				}
+				writeJSON(t, w, `{"number":3,"state":"`+tt.state+`"}`)
+			})
+			patched := false
+			mux.HandleFunc("PATCH /repos/o/r/secret-scanning/alerts/3", func(w http.ResponseWriter, r *http.Request) {
+				patched = true
+				want := map[string]any{
+					"state":              "resolved",
+					"resolution":         "used_in_tests",
+					"resolution_comment": "test fixture",
+				}
+				if body := decodeBody[map[string]any](t, r); !reflect.DeepEqual(body, want) {
+					t.Errorf("resolve request = %v, want %v", body, want)
+				}
+				writeJSON(t, w, `{"number":3,"state":"resolved","secret":"`+fakeSecretValue+`"}`)
+			})
+			if err := c.ResolveSecretAlert(context.Background(), testRepo, 3, "used_in_tests", "test fixture"); err != nil {
+				t.Fatalf("ResolveSecretAlert() error = %v", err)
+			}
+			if patched != tt.wantPatch {
+				t.Errorf("patched = %v, want %v", patched, tt.wantPatch)
+			}
+		})
+	}
+}
+
+// A human can resolve the alert between patchy's read and its update; the
+// rejected update is then success, as in TestDismissAlertRejected.
+func TestResolveSecretAlertRejected(t *testing.T) {
+	tests := []struct {
+		name       string
+		afterState string
+		wantErr    bool
+	}{
+		{name: "resolved in the meantime", afterState: "resolved"},
+		{name: "still open", afterState: "open", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mux, c := newFakeClient(t)
+			reads := 0
+			mux.HandleFunc("GET /repos/o/r/secret-scanning/alerts/3", func(w http.ResponseWriter, r *http.Request) {
+				if !requireHidden(t, w, r) {
+					return
+				}
+				reads++
+				state := "open"
+				if reads > 1 {
+					state = tt.afterState
+				}
+				writeJSON(t, w, `{"number":3,"state":"`+state+`"}`)
+			})
+			mux.HandleFunc("PATCH /repos/o/r/secret-scanning/alerts/3", func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				writeJSON(t, w, `{"message":"Validation Failed"}`)
+			})
+			err := c.ResolveSecretAlert(context.Background(), testRepo, 3, "used_in_tests", "test fixture")
+			if (err != nil) != tt.wantErr {
+				t.Errorf("ResolveSecretAlert() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if reads != 2 {
+				t.Errorf("alert read %d times, want 2", reads)
+			}
+		})
 	}
 }
 

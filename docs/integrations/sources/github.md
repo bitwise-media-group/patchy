@@ -146,8 +146,9 @@ Patchy writes back in three ways, and each one is gated differently:
   is strictly one-way. Patchy never parses issue state back into pipeline state. Only the explicit signals below count.
 - **Alert dismissal.** An `ignore` verdict closes the code-scanning alert as a false positive. This is the write-back
   half of the `codeScanningAlerts` capability. A secret-scanning alert is resolved instead, with the investigation's
-  reason, and only above the confidence threshold. The SCC equivalent (muting) is
-  [not yet implemented](google-scc.md#what-is-not-implemented).
+  reason, and only above the confidence threshold. An alert someone already dismissed or resolved on GitHub (or one that
+  is fixed or deleted) is left as it is: the human's reason and comment stand, and patchy's verdict still goes on the
+  tracking issue. The SCC equivalent (muting) is [not yet implemented](google-scc.md#what-is-not-implemented).
 - **The remediation branch and pull request.** These are pushed through the [`Forge`](../forges/github.md) rather than
   the `Integration`, with a different credential and a different controller.
 

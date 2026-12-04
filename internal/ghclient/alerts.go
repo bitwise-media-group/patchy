@@ -19,23 +19,47 @@ func (c *Client) GetAlert(ctx context.Context, repo Repo, number int) (*Alert, e
 	return alertFromGitHub(ga), nil
 }
 
+// Code-scanning alert states. GitHub also has "fixed", which, like
+// "dismissed", is closed.
+const (
+	// alertStateOpen is the only state a dismissal is legal from.
+	alertStateOpen = "open"
+	// alertStateDismissed is GitHub's state for an alert a triage decision
+	// closed. It is the only state a reopen is legal from.
+	alertStateDismissed = "dismissed"
+)
+
 // DismissAlert dismisses a code-scanning alert. reason must be one of
 // GitHub's "false positive", "won't fix", or "used in tests".
+//
+// It is convergent, like OpenAlert: patchy wants the alert closed, so an
+// alert that is already dismissed or fixed, or gone, is success. GitHub
+// rejects a dismissal of a closed alert with a 400 ("Alert is already
+// dismissed."), which a retry can only repeat, so the state is read first.
+// A human's earlier dismissal therefore stands, with its own reason and
+// comment; patchy's verdict still reaches the tracking issue. An alert a
+// human closes between the read and the update is caught by reading it
+// again when the update fails.
 func (c *Client) DismissAlert(ctx context.Context, repo Repo, number int, reason, comment string) error {
+	if st, err := c.alertState(ctx, repo, number); err != nil || st != alertStateOpen {
+		return err
+	}
 	state := &github.CodeScanningAlertState{
-		State:            "dismissed",
+		State:            alertStateDismissed,
 		DismissedReason:  new(reason),
 		DismissedComment: new(comment),
 	}
 	if _, _, err := c.gh.CodeScanning.UpdateAlert(ctx, repo.Owner, repo.Name, int64(number), state); err != nil {
+		if IsNotFound(err) {
+			return nil
+		}
+		if st, rerr := c.alertState(ctx, repo, number); rerr == nil && st != alertStateOpen {
+			return nil
+		}
 		return fmt.Errorf("ghclient: dismiss alert %s#%d: %w", repo, number, err)
 	}
 	return nil
 }
-
-// alertStateDismissed is GitHub's state for an alert a triage decision
-// closed. It is the only state a reopen is legal from.
-const alertStateDismissed = "dismissed"
 
 // OpenAlert reopens a code-scanning alert (undoes a dismissal). Only a
 // dismissed alert can be reopened, so the current state is read first and
@@ -47,17 +71,10 @@ const alertStateDismissed = "dismissed"
 // opaque 400 ("There was an issue creating the request. Please try again."),
 // so the state is read rather than inferred from the error.
 func (c *Client) OpenAlert(ctx context.Context, repo Repo, number int) error {
-	alert, _, err := c.gh.CodeScanning.GetAlert(ctx, repo.Owner, repo.Name, int64(number))
-	if err != nil {
-		if IsNotFound(err) {
-			return nil
-		}
-		return fmt.Errorf("ghclient: get alert %s#%d: %w", repo, number, err)
+	if st, err := c.alertState(ctx, repo, number); err != nil || st != alertStateDismissed {
+		return err
 	}
-	if alert.GetState() != alertStateDismissed {
-		return nil
-	}
-	state := &github.CodeScanningAlertState{State: "open"}
+	state := &github.CodeScanningAlertState{State: alertStateOpen}
 	if _, _, err := c.gh.CodeScanning.UpdateAlert(ctx, repo.Owner, repo.Name, int64(number), state); err != nil {
 		if IsNotFound(err) {
 			return nil
@@ -65,6 +82,20 @@ func (c *Client) OpenAlert(ctx context.Context, repo Repo, number int) error {
 		return fmt.Errorf("ghclient: open alert %s#%d: %w", repo, number, err)
 	}
 	return nil
+}
+
+// alertState reads a code-scanning alert's state. A missing alert (404) has
+// the empty state, not an error: it is neither open nor dismissed, so the
+// state changes above have nothing to do.
+func (c *Client) alertState(ctx context.Context, repo Repo, number int) (string, error) {
+	alert, _, err := c.gh.CodeScanning.GetAlert(ctx, repo.Owner, repo.Name, int64(number))
+	if err != nil {
+		if IsNotFound(err) {
+			return "", nil
+		}
+		return "", fmt.Errorf("ghclient: get alert %s#%d: %w", repo, number, err)
+	}
+	return alert.GetState(), nil
 }
 
 // alertFromGitHub maps a go-github alert onto patchy's Alert: rule

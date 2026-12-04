@@ -191,15 +191,36 @@ const (
 	SecretResolutionWontFix       = "wont_fix"
 )
 
+// Secret-scanning alert states.
+const (
+	// secretStateOpen is the only state a resolution is legal from.
+	secretStateOpen = "open"
+	// secretStateResolved is the state a triage decision leaves a secret
+	// alert in, and the only one a reopen is legal from.
+	secretStateResolved = "resolved"
+)
+
 // ResolveSecretAlert closes a secret-scanning alert with resolution, one of
-// GitHub's false_positive, used_in_tests, wont_fix or revoked.
+// GitHub's false_positive, used_in_tests, wont_fix or revoked. It is
+// convergent, with DismissAlert's semantics: an alert that is already
+// resolved, or gone, is success, and a human's resolution is kept rather
+// than overwritten with patchy's.
 func (c *Client) ResolveSecretAlert(ctx context.Context, repo Repo, number int, resolution, comment string) error {
+	if st, err := c.secretAlertState(ctx, repo, number); err != nil || st != secretStateOpen {
+		return err
+	}
 	body := github.UpdateSecretScanningAlertRequest{
-		State:             new("resolved"),
+		State:             new(secretStateResolved),
 		Resolution:        new(resolution),
 		ResolutionComment: new(comment),
 	}
 	if err := c.patchSecretAlert(ctx, repo, number, body); err != nil {
+		if IsNotFound(err) {
+			return nil
+		}
+		if st, rerr := c.secretAlertState(ctx, repo, number); rerr == nil && st != secretStateOpen {
+			return nil
+		}
 		return fmt.Errorf("ghclient: resolve secret alert %s#%d: %w", repo, number, err)
 	}
 	return nil
@@ -220,27 +241,14 @@ func (c *Client) patchSecretAlert(
 	return err
 }
 
-// secretStateResolved is the state a triage decision leaves a secret alert
-// in, and the only one a reopen is legal from.
-const secretStateResolved = "resolved"
-
 // ReopenSecretAlert reopens a resolved secret-scanning alert, with the same
 // convergent semantics as OpenAlert: an alert that is already open, or gone,
 // has no resolution left to undo, so both are success.
 func (c *Client) ReopenSecretAlert(ctx context.Context, repo Repo, number int) error {
-	var j secretAlertJSON
-	path := fmt.Sprintf("repos/%s/%s/secret-scanning/alerts/%d?%s",
-		url.PathEscape(repo.Owner), url.PathEscape(repo.Name), number, hideSecret)
-	if _, err := c.getJSON(ctx, path, &j); err != nil {
-		if IsNotFound(err) {
-			return nil
-		}
-		return fmt.Errorf("ghclient: get secret alert %s#%d: %w", repo, number, err)
+	if st, err := c.secretAlertState(ctx, repo, number); err != nil || st != secretStateResolved {
+		return err
 	}
-	if j.State != secretStateResolved {
-		return nil
-	}
-	body := github.UpdateSecretScanningAlertRequest{State: new("open")}
+	body := github.UpdateSecretScanningAlertRequest{State: new(secretStateOpen)}
 	if err := c.patchSecretAlert(ctx, repo, number, body); err != nil {
 		if IsNotFound(err) {
 			return nil
@@ -248,6 +256,21 @@ func (c *Client) ReopenSecretAlert(ctx context.Context, repo Repo, number int) e
 		return fmt.Errorf("ghclient: reopen secret alert %s#%d: %w", repo, number, err)
 	}
 	return nil
+}
+
+// secretAlertState reads a secret-scanning alert's state, without its
+// secret. A missing alert (404) has the empty state, as in alertState.
+func (c *Client) secretAlertState(ctx context.Context, repo Repo, number int) (string, error) {
+	var j secretAlertJSON
+	path := fmt.Sprintf("repos/%s/%s/secret-scanning/alerts/%d?%s",
+		url.PathEscape(repo.Owner), url.PathEscape(repo.Name), number, hideSecret)
+	if _, err := c.getJSON(ctx, path, &j); err != nil {
+		if IsNotFound(err) {
+			return "", nil
+		}
+		return "", fmt.Errorf("ghclient: get secret alert %s#%d: %w", repo, number, err)
+	}
+	return j.State, nil
 }
 
 // secretListQuery is the query of one secret-alert list page: open alerts,

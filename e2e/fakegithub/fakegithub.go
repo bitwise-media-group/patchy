@@ -376,6 +376,15 @@ func (s *Server) updateAlert(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	switch body.State {
 	case "dismissed":
+		// GitHub rejects dismissing a dismissed alert; patchy has to read
+		// the state first rather than rely on the update being idempotent.
+		if _, already := s.dismissed[number]; already {
+			s.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"message":"Alert is already dismissed."}`))
+			return
+		}
 		s.dismissed[number] = body.DismissedReason
 	case "open":
 		delete(s.dismissed, number) // the demo reset undoing a dismissal

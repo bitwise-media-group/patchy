@@ -64,22 +64,110 @@ func TestGetAlert(t *testing.T) {
 	}
 }
 
+// A dismissal reads the alert first and patches only an open one. An alert
+// a human already dismissed (or a later scan fixed) stays as it is: GitHub
+// answers that patch with "400 Alert is already dismissed.", and the alert
+// is already where patchy wants it.
 func TestDismissAlert(t *testing.T) {
+	tests := []struct {
+		name      string
+		getStatus int
+		state     string
+		wantPatch bool
+	}{
+		{name: "open alert is dismissed", getStatus: http.StatusOK, state: "open", wantPatch: true},
+		{name: "human-dismissed alert is kept", getStatus: http.StatusOK, state: "dismissed"},
+		{name: "fixed alert is left alone", getStatus: http.StatusOK, state: "fixed"},
+		{name: "missing alert is success", getStatus: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mux, c := newFakeClient(t)
+			mux.HandleFunc("GET /repos/o/r/code-scanning/alerts/4", func(w http.ResponseWriter, _ *http.Request) {
+				if tt.getStatus != http.StatusOK {
+					http.Error(w, `{"message":"Not Found"}`, tt.getStatus)
+					return
+				}
+				writeJSON(t, w, `{"number":4,"state":"`+tt.state+`"}`)
+			})
+			patched := false
+			mux.HandleFunc("PATCH /repos/o/r/code-scanning/alerts/4", func(w http.ResponseWriter, r *http.Request) {
+				patched = true
+				want := map[string]any{
+					"state":             "dismissed",
+					"dismissed_reason":  "won't fix",
+					"dismissed_comment": "accepted risk",
+				}
+				if body := decodeBody[map[string]any](t, r); !reflect.DeepEqual(body, want) {
+					t.Errorf("dismiss request = %v, want %v", body, want)
+				}
+				writeJSON(t, w, `{"number":4,"state":"dismissed"}`)
+			})
+
+			if err := c.DismissAlert(context.Background(), testRepo, 4, "won't fix", "accepted risk"); err != nil {
+				t.Errorf("DismissAlert() error = %v, want nil", err)
+			}
+			if patched != tt.wantPatch {
+				t.Errorf("patched = %v, want %v", patched, tt.wantPatch)
+			}
+		})
+	}
+}
+
+// A human can dismiss the alert between patchy's read and its update. The
+// rejected update is then success once a second read shows the alert
+// closed, and still an error while the alert stays open.
+func TestDismissAlertRejected(t *testing.T) {
+	tests := []struct {
+		name       string
+		afterState string
+		wantErr    bool
+	}{
+		{name: "closed in the meantime", afterState: "dismissed"},
+		{name: "still open", afterState: "open", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mux, c := newFakeClient(t)
+			reads := 0
+			mux.HandleFunc("GET /repos/o/r/code-scanning/alerts/4", func(w http.ResponseWriter, _ *http.Request) {
+				reads++
+				state := "open"
+				if reads > 1 {
+					state = tt.afterState
+				}
+				writeJSON(t, w, `{"number":4,"state":"`+state+`"}`)
+			})
+			mux.HandleFunc("PATCH /repos/o/r/code-scanning/alerts/4", func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusBadRequest)
+				writeJSON(t, w, `{"message":"Alert is already dismissed."}`)
+			})
+
+			err := c.DismissAlert(context.Background(), testRepo, 4, "won't fix", "accepted risk")
+			if (err != nil) != tt.wantErr {
+				t.Errorf("DismissAlert() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if reads != 2 {
+				t.Errorf("alert read %d times, want 2", reads)
+			}
+		})
+	}
+}
+
+// A read that fails for any reason but a 404 is an error, and nothing is
+// patched on a guess.
+func TestDismissAlertReadError(t *testing.T) {
 	mux, c := newFakeClient(t)
-	mux.HandleFunc("PATCH /repos/o/r/code-scanning/alerts/4", func(w http.ResponseWriter, r *http.Request) {
-		want := map[string]any{
-			"state":             "dismissed",
-			"dismissed_reason":  "won't fix",
-			"dismissed_comment": "accepted risk",
-		}
-		if body := decodeBody[map[string]any](t, r); !reflect.DeepEqual(body, want) {
-			t.Errorf("dismiss request = %v, want %v", body, want)
-		}
+	mux.HandleFunc("GET /repos/o/r/code-scanning/alerts/4", func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"message":"Server Error"}`, http.StatusBadGateway)
+	})
+	mux.HandleFunc("PATCH /repos/o/r/code-scanning/alerts/4", func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("DismissAlert() patched an alert it could not read")
 		writeJSON(t, w, `{"number":4,"state":"dismissed"}`)
 	})
 
-	if err := c.DismissAlert(context.Background(), testRepo, 4, "won't fix", "accepted risk"); err != nil {
-		t.Errorf("DismissAlert() error = %v, want nil", err)
+	if err := c.DismissAlert(context.Background(), testRepo, 4, "won't fix", "accepted risk"); err == nil {
+		t.Error("DismissAlert() on a failed read = nil, want error")
 	}
 }
 

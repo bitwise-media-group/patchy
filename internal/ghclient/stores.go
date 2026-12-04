@@ -33,7 +33,8 @@ type AlertStore interface {
 	// GetAlert fetches one code-scanning alert.
 	GetAlert(ctx context.Context, repo Repo, number int) (*Alert, error)
 	// DismissAlert dismisses an alert; reason must be one of GitHub's
-	// "false positive", "won't fix", or "used in tests".
+	// "false positive", "won't fix", or "used in tests". An alert that is
+	// already closed, or missing, is success and is left as it is.
 	DismissAlert(ctx context.Context, repo Repo, number int, reason, comment string) error
 }
 
@@ -43,7 +44,8 @@ type SecretAlertStore interface {
 	// GetSecretAlert fetches one secret-scanning alert and its locations.
 	GetSecretAlert(ctx context.Context, repo Repo, number int) (*SecretAlert, error)
 	// ResolveSecretAlert resolves an alert; resolution must be one of
-	// GitHub's false_positive, used_in_tests, wont_fix or revoked.
+	// GitHub's false_positive, used_in_tests, wont_fix or revoked. An alert
+	// that is already resolved, or missing, is success and is left as it is.
 	ResolveSecretAlert(ctx context.Context, repo Repo, number int, resolution, comment string) error
 	// ReopenSecretAlert undoes a resolution; an open or missing alert is
 	// success.

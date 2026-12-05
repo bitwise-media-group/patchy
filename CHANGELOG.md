@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.4](https://github.com/bitwise-media-group/patchy/compare/v0.16.3...v0.16.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** update jdx/mise-action action to v5.5.0 ([#785](https://github.com/bitwise-media-group/patchy/issues/785)) ([e3b9118](https://github.com/bitwise-media-group/patchy/commit/e3b9118ac6a608f0294850ed76543fd47ba6abfe))
+* **deps:** update module github.com/aws/smithy-go to v1.28.13 ([#788](https://github.com/bitwise-media-group/patchy/issues/788)) ([29f6c14](https://github.com/bitwise-media-group/patchy/commit/29f6c14f7f6943d16808bb91579027499c9b04b6))
+
 ## [0.16.3](https://github.com/bitwise-media-group/patchy/compare/v0.16.2...v0.16.3) (2026-12-04)
 
 

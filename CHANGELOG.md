@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.16.4](https://github.com/bitwise-media-group/patchy/compare/v0.16.3...v0.16.4) (2026-12-06)
+
+
+### Bug Fixes
+
+* **deps:** update dependency jdx/mise to v2026.12.1 ([#792](https://github.com/bitwise-media-group/patchy/issues/792)) ([bd844fb](https://github.com/bitwise-media-group/patchy/commit/bd844fb791ea3e0ccfd6ba8ea65d0df45a0873a8))
+* **deps:** update dependency jdx/mise to v2026.12.2 ([#795](https://github.com/bitwise-media-group/patchy/issues/795)) ([3ace391](https://github.com/bitwise-media-group/patchy/commit/3ace3910ea6a7d70ed3e298865c9de46d69e844c))
+* **deps:** update jdx/mise-action action to v5.5.0 ([#785](https://github.com/bitwise-media-group/patchy/issues/785)) ([e3b9118](https://github.com/bitwise-media-group/patchy/commit/e3b9118ac6a608f0294850ed76543fd47ba6abfe))
+* **deps:** update module github.com/aws/aws-sdk-go-v2/config to v1.33.26 ([#793](https://github.com/bitwise-media-group/patchy/issues/793)) ([5e3b58a](https://github.com/bitwise-media-group/patchy/commit/5e3b58a598170e9535ff0fa64167f25e163e6886))
+* **deps:** update module github.com/aws/smithy-go to v1.28.13 ([#788](https://github.com/bitwise-media-group/patchy/issues/788)) ([29f6c14](https://github.com/bitwise-media-group/patchy/commit/29f6c14f7f6943d16808bb91579027499c9b04b6))
+
 ## [0.16.3](https://github.com/bitwise-media-group/patchy/compare/v0.16.2...v0.16.3) (2026-12-04)
 
 

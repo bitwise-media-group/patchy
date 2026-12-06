@@ -92,7 +92,7 @@ jobs:
               if: steps.pr.outputs.head
               uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
               with:
-                  version: v2026.12.1
+                  version: v2026.12.2
                   # only bun: the screenshot script needs nothing else
                   install_args: aqua:oven-sh/bun
 

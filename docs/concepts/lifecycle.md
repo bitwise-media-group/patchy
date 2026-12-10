@@ -217,6 +217,35 @@ minimum-age wait. Both schedulers rank the finding's runs ahead of all work that
 bypass an `AwaitingApproval` hold, which still needs Approve. A run already in progress gains nothing from it, so it is
 not offered from `Remediating` onwards.
 
+## Suspending patchy as a whole
+
+Suspend and Resume above pause one finding. To pause everything in the namespace at once, before an upgrade, while a
+forge is having an incident, or when a spending limit is reached, suspend the **Pipeline** instead. The status page's
+configuration view, `patchy suspend all` and `patchy resume all` all write the same switch: a namespaced `Pipeline`
+resource named `patchy`, which they create the first time someone suspends. A namespace without one runs normally.
+
+While `spec.suspend` is set:
+
+- **Still happening.** Scanner deliveries are recorded as findings, so nothing is missed. A GitHub code-scanning or
+  secret-scanning delivery would normally be fetched from GitHub first. Instead its repository is filed for a recovery
+  backfill, which lists the alert once patchy resumes. Human actions and issue or pull-request signals are recorded as
+  usual. Agent Jobs that were already running finish, and their transcripts are collected and archived.
+- **Waiting.** No phase moves forward: no enrichment, no investigation gate, no grants from either scheduler, no new
+  agent Jobs and no remediation admission. Nothing calls a forge or a model provider: no repository downloads, no pushes
+  or pull requests, no issue projection, no alert write-back, no delivery sweeps and no demo reset. A run that finishes
+  during the suspension keeps its verdict on the run (the `ResultHeld` condition) and applies it on resume. Its push and
+  pull request wait too.
+- **On resume.** Every held object is woken at once, and the queues keep their order and priorities. The waiting periods
+  leave out the paused time. These are the accumulation window, the minimum age, queue aging, and the forge retry window
+  and backoff. So a long suspension neither closes windows early nor stalls a forge step that was still being retried.
+  GitHub's own rate-limit deadlines are real clocks and are not shifted.
+
+Suspending needs the `suspend` verb on `pipelines.patchy.bitwisemedia.uk` and resuming needs `resume`. Those are
+separate grants from the same verbs on findings. The admission policy enforces both for every client, including deleting
+a suspended Pipeline, which also resumes. The remediation-controller records each suspension in `status.pauses` and
+emits an Event. It also exports `patchy_pipeline_suspended` (1 while suspended) and `patchy_pipeline_suspended_seconds`,
+so a suspension left on can be alerted on.
+
 ## Conditions
 
 Facts that are not phases are stored in `status.conditions`. Accumulation is the important one. Alerts keep folding into

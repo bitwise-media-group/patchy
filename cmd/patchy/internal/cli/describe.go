@@ -21,11 +21,13 @@ func newDescribeCmd(opts *Options) *cobra.Command {
 		Short: "Show the full detail of one resource",
 		Long: "Show everything known about one resource: state, timeline, what can be done to it, and what\n" +
 			"is wrong with it, as the status page words it. Findings, investigations, remediations,\n" +
-			"backfill requests and integrations have their own view; other kinds print as YAML.",
+			"backfill requests, integrations and the pipeline switch have their own view; other kinds\n" +
+			"print as YAML.",
 		Example: "  patchy describe finding my-finding\n" +
 			"  patchy describe investigation my-finding-inv-1\n" +
 			"  patchy describe backfillrequest backfill-x7k2p\n" +
-			"  patchy describe integration gh",
+			"  patchy describe integration gh\n" +
+			"  patchy describe pipeline patchy",
 		Args: cobra.ExactArgs(2),
 
 		ValidArgsFunction: nounCompletion,
@@ -81,6 +83,8 @@ func runDescribe(ctx context.Context, opts *Options, noun, name string) error {
 		render.BackfillRequestDetail(d, typed, now())
 	case *v1alpha1.Integration:
 		render.IntegrationDetail(d, typed, now())
+	case *v1alpha1.Pipeline:
+		render.PipelineDetail(d, typed, now())
 	default:
 		// Every other kind is configuration, not state: its spec is the
 		// interesting part and YAML shows it better than a bespoke view.

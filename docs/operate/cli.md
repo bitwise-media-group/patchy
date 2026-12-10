@@ -232,6 +232,22 @@ patchy suspend finding -l patchy.bitwisemedia.uk/severity=critical -y    # bulk,
 Bulk operations ask for confirmation when they cover more than one finding, unless you pass `-y`. They report each
 finding separately and exit non-zero if any failed. One unavailable finding never stops the rest.
 
+## Suspending patchy as a whole
+
+```sh
+patchy suspend all --reason "upgrading patchy to 0.17"
+patchy get all            # warns on stderr while suspended
+patchy describe pipeline patchy
+patchy resume all
+```
+
+`suspend all` stops every controller in the namespace from taking a step: no enrichment, no investigations or fixes, no
+pushes, pull requests or issue updates, and no new agent runs. Deliveries from scanners are still recorded, and agent
+runs already going finish; their verdicts wait. `resume all` carries on from where patchy stopped, with the queues in
+their original order. `--reason` is shown on every page of the status page. Suspending twice keeps the first suspension.
+`patchy get findings` and `patchy get all` print a note on stderr while patchy is suspended. See
+[Suspending patchy as a whole](../concepts/lifecycle.md#suspending-patchy-as-a-whole) for what stops and what waits.
+
 ## Backfilling an integration
 
 One action works on an Integration rather than a finding: the
@@ -358,12 +374,15 @@ config enables (`osv-scanner`, `grype`, `kubescape`). `build` also needs `docker
 Each action is a **custom RBAC verb**, granted separately, so holding `approve` does not grant `suspend`. The
 per-finding verbs (`approve`, `retry`, `recheck`, `expedite`, `suspend`, `resume`) are on
 `findings.patchy.bitwisemedia.uk`. The integration-scoped ones (`backfill`, `replay`, `reset`) are on
-`integrations.patchy.bitwisemedia.uk`. Deciding a backfill request uses `backfill` too. To see yours:
+`integrations.patchy.bitwisemedia.uk`. Deciding a backfill request uses `backfill` too. Suspending and resuming patchy
+as a whole (`suspend all`, `resume all`) uses `suspend` and `resume` on `pipelines.patchy.bitwisemedia.uk`, a separate
+grant from the same verbs on findings. To see yours:
 
 ```sh
-patchy can-i                # the full matrix, findings and integrations
+patchy can-i                # the full matrix: findings, integrations and patchy as a whole
 patchy can-i approve        # one verb; exit code answers, for shell conditionals
 patchy can-i backfill       # integration-scoped verbs resolve on integrations
+patchy can-i suspend all    # suspending patchy as a whole resolves on pipelines
 ```
 
 Two things check those verbs, but only one of them enforces them:
@@ -373,10 +392,11 @@ Two things check those verbs, but only one of them enforces them:
   bypass it by not using the CLI.
 - A **`ValidatingAdmissionPolicy`** in the cluster binds each spec field to its verb. It runs inside the API server's
   admission chain, so it applies the same way to `patchy`, `kubectl edit`, `kubectl patch`, server-side apply and raw
-  `curl`. This is the actual enforcement. There are three policies. One covers findings. One covers integrations: it
+  `curl`. This is the actual enforcement. There are four policies. One covers findings. One covers integrations: it
   gates `spec.replay`/`spec.reset` and leaves the rest of the operator's configuration free to update. The third covers
   backfill requests: `spec.requestedBy` must be your own username, a request that runs at once needs `backfill`, and so
-  does setting `spec.decision`.
+  does setting `spec.decision`. The fourth covers the `Pipeline` switch: setting `spec.suspend` needs `suspend`, and
+  clearing it (or deleting a suspended Pipeline) needs `resume`. Both record your own username.
 
 The policy is needed because Kubernetes RBAC has no notion of a field: `update` on findings allows changes to every
 field of the object. Without the policy, letting a developer suspend a finding would also let them rewrite its severity

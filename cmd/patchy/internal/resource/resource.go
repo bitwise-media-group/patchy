@@ -111,6 +111,17 @@ var Kinds = []Kind{
 		New:      func() client.Object { return &v1alpha1.Forge{} },
 		NewList:  func() client.ObjectList { return &v1alpha1.ForgeList{} },
 	},
+	{
+		// The namespace's switch that suspends and resumes patchy as a whole.
+		// There is at most one, named patchy, and none until someone first
+		// suspends.
+		Singular: "pipeline",
+		Plural:   "pipelines",
+		Title:    "Pipeline",
+		Aliases:  []string{"pl"},
+		New:      func() client.Object { return &v1alpha1.Pipeline{} },
+		NewList:  func() client.ObjectList { return &v1alpha1.PipelineList{} },
+	},
 }
 
 // Lookup resolves a user-typed noun. Matching is case-insensitive and accepts

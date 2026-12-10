@@ -66,11 +66,15 @@ var IntegrationVerbs = action.IntegrationVerbs
 // stands in for.
 var MaintainedVerbs = action.MaintainedVerbs
 
+// PipelineVerbs lists the verbs on the namespace's Pipeline switch (suspend
+// and resume patchy as a whole), resolved on pipelines.
+var PipelineVerbs = action.PipelineVerbs
+
 // group is the API group carrying the custom verbs.
 const group = "patchy.bitwisemedia.uk"
 
 // defaultTTL bounds how stale a cached grant may be. It is short so a
-// revoked approver loses the buttons within seconds; the fifteen SARs per
+// revoked approver loses the buttons within seconds; the seventeen SARs per
 // identity per window (see Reviewer.Grants) are cheap.
 const defaultTTL = 20 * time.Second
 
@@ -101,6 +105,15 @@ type Grants struct {
 	// (backfill-maintained, approve-maintained, expedite-maintained), in
 	// MaintainedVerbs order.
 	Maintained []string
+	// Pipeline are the granted verbs on the namespace's Pipeline switch
+	// (suspend, resume), in PipelineVerbs order.
+	Pipeline []string
+}
+
+// AllowsPipeline reports whether the verb on the Pipeline switch is
+// granted.
+func (g Grants) AllowsPipeline(verb string) bool {
+	return slices.Contains(g.Pipeline, verb)
 }
 
 // AllowsMaintained reports whether the scoped verb standing in for base
@@ -138,6 +151,7 @@ func (Full) Grants(context.Context, auth.Identity) (Grants, error) {
 		Integration: append([]string(nil), IntegrationVerbs...),
 		Admin:       append([]string(nil), AdminVerbs...),
 		Maintained:  maintainedVerbNames(),
+		Pipeline:    append([]string(nil), PipelineVerbs...),
 	}, nil
 }
 
@@ -184,7 +198,7 @@ func NewReviewer(c client.Client, namespace string, ttl time.Duration) *Reviewer
 // Grants resolves the identity's grants: native get on findings for View,
 // on findingrollups for Metrics and on integrations for Config, then one
 // review per custom verb on its own resource, the scoped maintainer verbs
-// included (15 SARs per identity per TTL window).
+// included (17 SARs per identity per TTL window).
 func (r *Reviewer) Grants(ctx context.Context, id auth.Identity) (Grants, error) {
 	key := cacheKey(id)
 	r.mu.Lock()
@@ -239,6 +253,15 @@ func (r *Reviewer) Grants(ctx context.Context, id auth.Identity) (Grants, error)
 		}
 		if allowed {
 			g.Maintained = append(g.Maintained, m.Verb)
+		}
+	}
+	for _, verb := range PipelineVerbs {
+		allowed, err := r.review(ctx, id, action.ResourcePipelines, verb)
+		if err != nil {
+			return Grants{}, err
+		}
+		if allowed {
+			g.Pipeline = append(g.Pipeline, verb)
 		}
 	}
 

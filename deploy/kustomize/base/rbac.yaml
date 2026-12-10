@@ -41,6 +41,11 @@ metadata:
         app.kubernetes.io/name: integration-controller
         app.kubernetes.io/part-of: patchy
 rules:
+    # The namespace's Pipeline switch (suspend and resume patchy as a
+    # whole): every step that advances the pipeline checks it.
+    - apiGroups: [patchy.bitwisemedia.uk]
+      resources: [pipelines]
+      verbs: [get, list, watch]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
       verbs: [create, get, list, watch, update, patch, delete, deletecollection]
@@ -123,6 +128,11 @@ metadata:
         app.kubernetes.io/name: source-controller
         app.kubernetes.io/part-of: patchy
 rules:
+    # The namespace's Pipeline switch (suspend and resume patchy as a
+    # whole): every step that advances the pipeline checks it.
+    - apiGroups: [patchy.bitwisemedia.uk]
+      resources: [pipelines]
+      verbs: [get, list, watch]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [forges, repositories, findings]
       verbs: [get, list, watch]
@@ -175,6 +185,11 @@ metadata:
         app.kubernetes.io/name: context-controller
         app.kubernetes.io/part-of: patchy
 rules:
+    # The namespace's Pipeline switch (suspend and resume patchy as a
+    # whole): every step that advances the pipeline checks it.
+    - apiGroups: [patchy.bitwisemedia.uk]
+      resources: [pipelines]
+      verbs: [get, list, watch]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
       verbs: [get, list, watch, update, patch]
@@ -224,6 +239,11 @@ metadata:
         app.kubernetes.io/name: investigation-controller
         app.kubernetes.io/part-of: patchy
 rules:
+    # The namespace's Pipeline switch (suspend and resume patchy as a
+    # whole): every step that advances the pipeline checks it.
+    - apiGroups: [patchy.bitwisemedia.uk]
+      resources: [pipelines]
+      verbs: [get, list, watch]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
       verbs: [get, list, watch]
@@ -304,6 +324,15 @@ metadata:
         app.kubernetes.io/name: remediation-controller
         app.kubernetes.io/part-of: patchy
 rules:
+    # The namespace's Pipeline switch (suspend and resume patchy as a
+    # whole): every step that advances the pipeline checks it, and this
+    # controller is the single writer of its status (the record of pauses).
+    - apiGroups: [patchy.bitwisemedia.uk]
+      resources: [pipelines]
+      verbs: [get, list, watch]
+    - apiGroups: [patchy.bitwisemedia.uk]
+      resources: [pipelines/status]
+      verbs: [get, update, patch]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
       verbs: [get, list, watch, update, patch, delete]
@@ -397,6 +426,12 @@ metadata:
         app.kubernetes.io/name: status-server
         app.kubernetes.io/part-of: patchy
 rules:
+    # The Pipeline switch: create on the first suspend (a namespace with none
+    # runs), update for spec.suspend and spec.resumed. Both writes follow the
+    # server's own access review of the suspend or resume verb on pipelines.
+    - apiGroups: [patchy.bitwisemedia.uk]
+      resources: [pipelines]
+      verbs: [get, list, watch, create, update]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
       verbs: [get, list, watch, update, patch, delete, deletecollection]
@@ -548,6 +583,11 @@ metadata:
         app.kubernetes.io/name: evaluation-controller
         app.kubernetes.io/part-of: patchy
 rules:
+    # The namespace's Pipeline switch (suspend and resume patchy as a
+    # whole): every step that advances the pipeline checks it.
+    - apiGroups: [patchy.bitwisemedia.uk]
+      resources: [pipelines]
+      verbs: [get, list, watch]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [evaluations]
       verbs: [create, get, list, watch, delete]

@@ -1,6 +1,9 @@
 ---
 version: 0.16.3 # x-release-please-version
 title: "What's new in Patchy 0.16.3" # x-release-please-version
+screenshots:
+  - name: suspended
+    hash: "#/config?suspended"
 ---
 
 <!--
@@ -12,9 +15,43 @@ title: "What's new in Patchy 0.16.3" # x-release-please-version
 
 This release makes **upgrading patchy with a full queue a non-event**. Restarting the source-controller no longer
 strands the findings that were waiting for an agent run, and a run whose agent cannot start now fails and retries on its
-own instead of hanging until someone deletes its Job. The full list of changes is in the
+own instead of hanging until someone deletes its Job. And for the times you want everything to stop, you can now
+**suspend patchy as a whole** and resume it later from where it stopped. The full list of changes is in the
 [release notes](https://github.com/bitwise-media-group/patchy/releases) and the
 [changelog](https://github.com/bitwise-media-group/patchy/blob/main/CHANGELOG.md).
+
+## Suspend patchy as a whole, and resume where it stopped
+
+Until now, suspending was per object: a Finding, an Integration or a Forge. There was no single switch for an upgrade, a
+GitHub incident or a spent budget. Scaling the deployments to zero lost the controllers' in-memory state, and Flux
+scaled them back up anyway. Now one switch stops the whole pipeline in a namespace, and resuming carries on from where
+it stopped.
+
+- **One switch, from the page or the CLI.** The configuration view has a **Suspend patchy** button with a reason field.
+  From a terminal, run `patchy suspend all --reason "…"` and `patchy resume all`. While patchy is suspended, every view
+  shows a banner saying who suspended it, when and why.
+- **Nothing advances, nothing is missed.** No phase moves forward. Nothing calls GitHub or a model provider, and no new
+  agent run starts. Scanner deliveries are still recorded as findings. A GitHub alert that would normally be fetched is
+  filed for a recovery backfill instead, which runs after the resume.
+- **No spend is wasted.** Agent runs that were already going finish, and their transcripts are archived as usual, but
+  their verdicts, pushes and pull requests wait for the resume. A Job whose log expires while patchy is paused loses
+  nothing, because the result was kept when the Job finished.
+- **Resume picks up where it stopped.** Only the work that was held is woken, and the queues keep their order. Every
+  waiting period leaves out the paused time: the accumulation window, the minimum age, queue aging, and the forge retry
+  window and backoff. So a long pause neither releases a burst of deferred work nor stalls a forge step that was still
+  being retried.
+- **Only operators can flip it.** Suspending and resuming are their own RBAC verbs on `pipelines`, separate from
+  suspending a finding, and the admission policy enforces them for every client. `patchy can-i suspend all` tells you
+  whether you hold them.
+- **You can alert on it.** The remediation-controller records each pause, emits an Event, and exports
+  `patchy_pipeline_suspended` and `patchy_pipeline_suspended_seconds`, so a suspension left on after an upgrade can page
+  someone.
+
+![Suspended: the banner and the switch](../assets/images/whats-new/0.16.3/suspended.jpg#only-dark)
+![Suspended: the banner and the switch](../assets/images/whats-new/0.16.3/suspended-light.jpg#only-light)
+
+To upgrade with a full queue: suspend, roll out, wait for the controllers to come up, then resume. See
+[Suspending patchy as a whole](../concepts/lifecycle.md#suspending-patchy-as-a-whole).
 
 ## Rollouts no longer strand queued runs
 
@@ -73,6 +110,13 @@ budget like any other failed run.
   `findings`. If you manage the controllers' RBAC yourself, add that rule to the source-controller's Role.
 - The Investigation and Remediation CRDs document the new `prepare_failed` outcome, and the Repository CRD documents
   shared ownership. Upgrade the CRDs with the chart (or apply the kustomize base) along with the controllers.
+- Apply the new `Pipeline` CRD before the controllers: every controller watches it and will not start without it. The
+  chart and the kustomize base include it, along with the new RBAC rules (every controller reads `pipelines`, the
+  remediation-controller writes `pipelines/status`, and the status server creates and updates `pipelines`) and the
+  `patchy-pipeline-actions` admission policy. If you manage RBAC yourself, add those rules.
+- To let people suspend and resume patchy, grant `suspend` and `resume` on `pipelines.patchy.bitwisemedia.uk`, plus
+  native `get`, `create` and `update` for the CLI. The example admin role does. Grants of `suspend` and `resume` on
+  `findings` do not carry over.
 - Findings already in flight keep the one-per-finding Repository (`<finding>-src`) they have; only findings admitted
   after the upgrade join shared ones. Nothing needs migrating, and the old Repositories are deleted with their findings
   as before.

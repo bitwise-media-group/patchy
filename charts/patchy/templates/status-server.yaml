@@ -111,6 +111,8 @@ data:
 #   * retry/expedite record spec.retry / spec.expedite;
 #   * recheck records spec.recheck (and any repository it names);
 #   * suspend/resume toggle spec.suspend;
+#   * suspending or resuming patchy as a whole sets Pipeline spec.suspend /
+#     spec.resumed (and creates the Pipeline on the first suspend);
 #   * replay and reset set Integration spec.replay / spec.reset;
 #   * backfill creates a BackfillRequest, and an operator's approve or deny
 #     records its spec.decision.
@@ -130,6 +132,12 @@ rules:
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
       verbs: [get, list, watch, update, patch, delete, deletecollection]
+    # The Pipeline switch: create on the first suspend (a namespace with none
+    # runs), update for spec.suspend and spec.resumed. Both writes follow the
+    # server's own access review of the suspend or resume verb on pipelines.
+    - apiGroups: [patchy.bitwisemedia.uk]
+      resources: [pipelines]
+      verbs: [get, list, watch, create, update]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findingrollups]
       verbs: [get, list, watch, delete, deletecollection]
@@ -259,7 +267,7 @@ metadata:
         {{- include "patchy.labels" (dict "root" . "name" $name) | nindent 8 }}
 rules:
     - apiGroups: [patchy.bitwisemedia.uk]
-      resources: [findings, findingrollups]
+      resources: [findings, findingrollups, pipelines]
       verbs: [get, list]
     # Optional: file a backfill request for an operator from the CLI
     # (`patchy backfill --request`; the admission policy keeps it waiting).
@@ -276,7 +284,7 @@ metadata:
         {{- include "patchy.labels" (dict "root" . "name" $name) | nindent 8 }}
 rules:
     - apiGroups: [patchy.bitwisemedia.uk]
-      resources: [findings, findingrollups]
+      resources: [findings, findingrollups, pipelines]
       verbs: [get, list]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
@@ -293,7 +301,7 @@ metadata:
         {{- include "patchy.labels" (dict "root" . "name" $name) | nindent 8 }}
 rules:
     - apiGroups: [patchy.bitwisemedia.uk]
-      resources: [findings, findingrollups]
+      resources: [findings, findingrollups, pipelines]
       verbs: [get, list]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
@@ -303,8 +311,8 @@ rules:
       verbs: [create, get, list]
 ---
 # Operator, plus the configuration view (native get on integrations),
-# backfill (running requests at once and deciding other people's), and the
-# user menu's demo tooling: replay the webhook
+# backfill (running requests at once and deciding other people's),
+# suspending and resuming patchy as a whole, and the user menu's demo tooling: replay the webhook
 # delivery log, and reset (delete) all pipeline state. Grant replay/reset
 # sparingly. Migration note: replay/reset moved from findings to
 # integrations. That is the resource they act on, and the one the
@@ -317,7 +325,7 @@ metadata:
         {{- include "patchy.labels" (dict "root" . "name" $name) | nindent 8 }}
 rules:
     - apiGroups: [patchy.bitwisemedia.uk]
-      resources: [findings, findingrollups]
+      resources: [findings, findingrollups, pipelines]
       verbs: [get, list]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
@@ -331,6 +339,13 @@ rules:
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [backfillrequests]
       verbs: [create, get, list, watch, update]
+    # Suspend and resume patchy as a whole: the configuration view's switch,
+    # and `patchy suspend all` / `patchy resume all` (create makes the
+    # Pipeline on the first suspend). The admission policy checks the
+    # suspend and resume verbs for every write.
+    - apiGroups: [patchy.bitwisemedia.uk]
+      resources: [pipelines]
+      verbs: [get, list, create, update, suspend, resume]
 ---
 # A repository maintainer: viewer, plus backfill, approve and expedite on
 # the repositories where the user's linked GitHub identity ("Connect GitHub"
@@ -345,7 +360,7 @@ metadata:
         {{- include "patchy.labels" (dict "root" . "name" $name) | nindent 8 }}
 rules:
     - apiGroups: [patchy.bitwisemedia.uk]
-      resources: [findings, findingrollups]
+      resources: [findings, findingrollups, pipelines]
       verbs: [get]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]

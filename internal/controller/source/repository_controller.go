@@ -29,6 +29,7 @@ import (
 	"github.com/bitwise-media-group/patchy/internal/forge"
 	"github.com/bitwise-media-group/patchy/internal/forgeerr"
 	"github.com/bitwise-media-group/patchy/internal/ghclient"
+	"github.com/bitwise-media-group/patchy/internal/pause"
 )
 
 // DefaultMaxArtifactBytes caps a stored tarball; larger repositories stall
@@ -59,6 +60,8 @@ type RepositoryReconciler struct {
 
 	// sweep runs withdrawAll once, before the first reconcile.
 	sweep sync.Once
+	// paused are the Repositories waiting for the pipeline to resume.
+	paused pause.Held
 }
 
 // clientFor returns the forge API client: ClientFor when set (tests), else
@@ -100,6 +103,16 @@ func (r *RepositoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{Requeue: true}, nil
 	} else if err != nil {
 		return ctrl.Result{}, err
+	}
+
+	// While the whole pipeline is suspended nothing is fetched from the
+	// forge; the resume wakes the Repository. An artifact already stored
+	// stays served.
+	if suspended, err := pause.Suspended(ctx, r.Client, repo.Namespace); err != nil {
+		return ctrl.Result{}, err
+	} else if suspended {
+		r.paused.Hold(req.NamespacedName)
+		return ctrl.Result{}, nil
 	}
 
 	if res, held := r.held(ctx, &repo, owners); held {
@@ -451,7 +464,9 @@ func (r *RepositoryReconciler) forgeFailed(
 		}
 		return ctrl.Result{RequeueAfter: after}, nil
 	}
-	next := r.ForgeRetry.Record(repo.Status.ForgeError, v1alpha1.ForgeOpFetchRepository, forge.Classify(cause), now)
+	pl, _ := pause.Get(ctx, r.Client, repo.Namespace) // a failed read counts the window unshifted
+	next := r.ForgeRetry.RecordPaused(repo.Status.ForgeError, v1alpha1.ForgeOpFetchRepository,
+		forge.Classify(cause), now, pl)
 	repo.Status.ForgeError = &next
 	meta.SetStatusCondition(&repo.Status.Conditions, metav1.Condition{
 		Type: v1alpha1.ConditionReady, Status: metav1.ConditionFalse, Reason: readyReason,
@@ -504,7 +519,8 @@ func (r *RepositoryReconciler) held(
 			slog.String("repository", repo.Namespace+"/"+repo.Name), slog.String("reason", fe.Reason))
 		return ctrl.Result{}, false
 	}
-	if wait, ok := forgeerr.Wait(fe, r.now()); ok {
+	pl, _ := pause.Get(ctx, r.Client, repo.Namespace) // a failed read waits on the unshifted backoff
+	if wait, ok := forgeerr.WaitPaused(fe, r.now(), pl); ok {
 		return ctrl.Result{RequeueAfter: wait}, true
 	}
 	return ctrl.Result{}, false
@@ -610,6 +626,7 @@ func (r *RepositoryReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Watches(&v1alpha1.Finding{}, handler.EnqueueRequestsFromMapFunc(mapFinding),
 			builder.WithPredicates(FindingChangePredicate())).
+		Watches(&v1alpha1.Pipeline{}, r.paused.Resumed(), builder.WithPredicates(pause.Toggled)).
 		Named("repository").
 		Complete(r)
 }

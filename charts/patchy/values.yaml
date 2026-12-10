@@ -526,6 +526,9 @@ evaluationController:
 #   - the scoped maintainer verbs (approve-maintained, expedite-maintained
 #     on findings, backfill-maintained on integrations), honoured only on
 #     repositories the user maintains on GitHub, after "Connect GitHub"
+#   - suspend/resume on pipelines to suspend and resume patchy as a whole
+#     from the configuration view (a separate grant from the same verbs on
+#     findings)
 #
 # With no auth config the server serves nothing. Auth mode none opens
 # everything (dev only).

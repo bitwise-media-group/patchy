@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/bitwise-media-group/patchy/internal/agentresult"
 	"github.com/bitwise-media-group/patchy/internal/evalresults"
 	"github.com/bitwise-media-group/patchy/internal/jobs"
+	"github.com/bitwise-media-group/patchy/internal/pause"
 	"github.com/bitwise-media-group/patchy/internal/schedule"
 	"github.com/bitwise-media-group/patchy/pkg/evaluation"
 )
@@ -71,6 +73,9 @@ type UnitReconciler struct {
 	ArtifactBaseURL string
 	Now             func() time.Time
 	Log             *slog.Logger
+
+	// held are the units waiting for the pipeline to resume.
+	held pause.Held
 }
 
 func (r *UnitReconciler) now() time.Time {
@@ -93,6 +98,14 @@ func (r *UnitReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 // the tiebreak (the index rides in the name). Priority is uniform (an
 // evaluation batch has no severity axis), and there is no expedite.
 func (r *UnitReconciler) schedule(ctx context.Context) (ctrl.Result, error) {
+	// No grants while the namespace's pipeline is suspended: evaluations
+	// spend model tokens like any agent run. The resume wakes the
+	// scheduler.
+	if suspended, err := pause.Suspended(ctx, r.Client, r.Namespace); err != nil {
+		return ctrl.Result{}, err
+	} else if suspended {
+		return ctrl.Result{}, nil
+	}
 	var list v1alpha1.EvaluationUnitList
 	if err := r.List(ctx, &list, client.InNamespace(r.Namespace)); err != nil {
 		return ctrl.Result{}, err
@@ -154,6 +167,15 @@ func (r *UnitReconciler) run(ctx context.Context, req ctrl.Request) (ctrl.Result
 	switch unit.Status.Phase {
 	case v1alpha1.RunRunning:
 		if unit.Status.JobRef == nil {
+			// A unit granted just before the pipeline was suspended waits
+			// for the resume to start its agent. Collection is not held:
+			// a unit's result moves no finding.
+			if suspended, err := pause.Suspended(ctx, r.Client, unit.Namespace); err != nil {
+				return ctrl.Result{}, err
+			} else if suspended {
+				r.held.Hold(req.NamespacedName)
+				return ctrl.Result{}, nil
+			}
 			return ctrl.Result{}, r.launch(ctx, &unit)
 		}
 		return r.collect(ctx, &unit)
@@ -519,6 +541,8 @@ func (r *UnitReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Watches(&v1alpha1.EvaluationUnit{}, mapSelf).
 		Watches(&batchv1.Job{}, mapJob).
+		Watches(&v1alpha1.Pipeline{}, r.held.Resumed(), builder.WithPredicates(pause.Toggled)).
+		Watches(&v1alpha1.Pipeline{}, pause.EnqueueOne(schedulerRequest), builder.WithPredicates(pause.Toggled)).
 		Named("evaluation-unit").
 		Complete(r)
 }

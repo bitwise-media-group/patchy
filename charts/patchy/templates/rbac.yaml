@@ -153,6 +153,9 @@ deletes the children). It needs `update` on findings/investigations/
 remediations (as well as on status) to remove the rollup finalizer.
 */ -}}
 - apiGroups: [patchy.bitwisemedia.uk]
+  resources: [pipelines/status]
+  verbs: [get, update, patch]
+- apiGroups: [patchy.bitwisemedia.uk]
   resources: [findings]
   verbs: [get, list, watch, update, patch, delete]
 - apiGroups: [patchy.bitwisemedia.uk]
@@ -229,6 +232,11 @@ metadata:
     {{- end }}
 rules:
     {{- include "patchy.roleRules" $c.name | nindent 4 }}
+    # The namespace's Pipeline switch (suspend and resume patchy as a
+    # whole): every step that advances the pipeline checks it.
+    - apiGroups: [patchy.bitwisemedia.uk]
+      resources: [pipelines]
+      verbs: [get, list, watch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

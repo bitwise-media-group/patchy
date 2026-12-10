@@ -2,7 +2,7 @@
 // server stamps userActions per finding from the requesting user's actual
 // grants; personas exist only so the demo can show every gating state.
 
-import type { ActionVerb, IntegrationVerb, MaintainedVerb } from "../types";
+import type { ActionVerb, IntegrationVerb, MaintainedVerb, PipelineVerb } from "../types";
 
 export interface Persona {
   id: string;
@@ -16,10 +16,12 @@ export interface Persona {
   // Scoped maintainer verbs: the base verb on repositories the persona's
   // connected GitHub account administers or maintains.
   maintainedActions: MaintainedVerb[];
+  // Verbs on the Pipeline switch (suspend and resume patchy as a whole).
+  pipelineActions: PipelineVerb[];
 }
 
 export const PERSONAS: Persona[] = [
-  { id: "viewer", label: "viewer", grants: [], configView: false, integrationActions: [], maintainedActions: [] },
+  { id: "viewer", label: "viewer", grants: [], configView: false, integrationActions: [], maintainedActions: [], pipelineActions: [] },
   {
     id: "maintainer",
     label: "maintainer",
@@ -27,8 +29,9 @@ export const PERSONAS: Persona[] = [
     configView: false,
     integrationActions: [],
     maintainedActions: ["backfill-maintained", "approve-maintained", "expedite-maintained"],
+    pipelineActions: [],
   },
-  { id: "approver", label: "approver", grants: ["approve"], configView: false, integrationActions: [], maintainedActions: [] },
+  { id: "approver", label: "approver", grants: ["approve"], configView: false, integrationActions: [], maintainedActions: [], pipelineActions: [] },
   {
     id: "operator",
     label: "operator",
@@ -36,6 +39,7 @@ export const PERSONAS: Persona[] = [
     configView: true,
     integrationActions: ["backfill", "replay", "reset"],
     maintainedActions: [],
+    pipelineActions: ["suspend", "resume"],
   },
 ];
 

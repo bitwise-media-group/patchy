@@ -80,3 +80,19 @@ func TestPickDoesNotMutateInput(t *testing.T) {
 		t.Error("Pick reordered the caller's slice")
 	}
 }
+
+func TestPickAgingLeavesOutPausedTime(t *testing.T) {
+	aging := AgingPolicy{Interval: 24 * time.Hour, Cap: 25}
+	// Ten days queued at priority 10 would age to 20 and beat a fresh 15.
+	// Nine of those days patchy was suspended, so it ages to 11 and loses.
+	old := cand("old-low", 10, 10*24*time.Hour)
+	old.Paused = 9 * 24 * time.Hour
+	got := Pick([]Candidate{old, cand("fresh-mid", 15, 0)}, 1, t0, aging)
+	if !slices.Equal(got, []string{"fresh-mid"}) {
+		t.Errorf("Pick = %v, want fresh-mid (aging leaves out the pause)", got)
+	}
+	old.Paused = 0
+	if got := Pick([]Candidate{old, cand("fresh-mid", 15, 0)}, 1, t0, aging); !slices.Equal(got, []string{"old-low"}) {
+		t.Errorf("Pick without a pause = %v, want old-low", got)
+	}
+}

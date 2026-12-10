@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 )
 
@@ -100,5 +102,44 @@ func TestRecordTruncatesMessage(t *testing.T) {
 	}, t0)
 	if len(e.Message) > maxMessage {
 		t.Errorf("message is %d bytes, want at most %d", len(e.Message), maxMessage)
+	}
+}
+
+func TestRecordPausedLeavesOutSuspendedTime(t *testing.T) {
+	p := Policy{Window: time.Hour}
+	temp := Failure{Reason: v1alpha1.ForgeReasonUnavailable, Message: "502 Server Error"}
+	first := p.Record(nil, "push the fix", temp, t0)
+
+	// Two hours later, but patchy was suspended for 90 minutes of them: only
+	// 30 minutes of the window have gone, so the failure keeps retrying.
+	pl := &v1alpha1.Pipeline{Status: v1alpha1.PipelineStatus{Pauses: []v1alpha1.PipelinePause{{
+		Start: metav1.NewTime(t0.Add(10 * time.Minute)), End: metav1.NewTime(t0.Add(100 * time.Minute)),
+	}}}}
+	now := t0.Add(2 * time.Hour)
+	if e := p.RecordPaused(&first, "push the fix", temp, now, pl); e.Stalled() {
+		t.Fatalf("RecordPaused = %+v, want still retrying", e)
+	}
+	// Without the pause it would have stalled.
+	if e := p.Record(&first, "push the fix", temp, now); !e.Stalled() {
+		t.Fatalf("Record = %+v, want stalled past the window", e)
+	}
+}
+
+func TestWaitPausedResumesTheBackoff(t *testing.T) {
+	retryAt := metav1.NewTime(t0.Add(10 * time.Minute))
+	e := &v1alpha1.ForgeError{LastFailedAt: metav1.NewTime(t0), RetryAt: &retryAt}
+	// Suspended from 5m to 65m: at 70m, 5m of the 10m backoff remain.
+	pl := &v1alpha1.Pipeline{Status: v1alpha1.PipelineStatus{Pauses: []v1alpha1.PipelinePause{{
+		Start: metav1.NewTime(t0.Add(5 * time.Minute)), End: metav1.NewTime(t0.Add(65 * time.Minute)),
+	}}}}
+	// 10m - 70m + 60m = 0: due exactly now.
+	if wait, ok := WaitPaused(e, t0.Add(70*time.Minute), pl); ok || wait != 0 {
+		t.Fatalf("WaitPaused at 70m = %v, %v; want due", wait, ok)
+	}
+	if wait, ok := WaitPaused(e, t0.Add(66*time.Minute), pl); !ok || wait != 4*time.Minute {
+		t.Fatalf("WaitPaused at 66m = %v, %v; want 4m", wait, ok)
+	}
+	if _, ok := Wait(e, t0.Add(66*time.Minute)); ok {
+		t.Fatal("Wait without the pause should be due")
 	}
 }

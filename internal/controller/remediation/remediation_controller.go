@@ -33,7 +33,9 @@ import (
 	"github.com/bitwise-media-group/patchy/internal/forge"
 	"github.com/bitwise-media-group/patchy/internal/forgeerr"
 	"github.com/bitwise-media-group/patchy/internal/ghclient"
+	"github.com/bitwise-media-group/patchy/internal/heldresult"
 	"github.com/bitwise-media-group/patchy/internal/jobs"
+	"github.com/bitwise-media-group/patchy/internal/pause"
 	"github.com/bitwise-media-group/patchy/internal/report"
 	"github.com/bitwise-media-group/patchy/internal/runarchive"
 	"github.com/bitwise-media-group/patchy/internal/schedule"
@@ -103,6 +105,9 @@ type RemediationReconciler struct {
 	Now func() time.Time
 	// Log receives diagnostics; nil discards.
 	Log *slog.Logger
+
+	// held are the runs waiting for the pipeline to resume.
+	held pause.Held
 }
 
 // Reconcile handles the singleton scheduler request and per-object runs.
@@ -115,6 +120,16 @@ func (r *RemediationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 // schedule grants free slots to the highest-priority pending remediations.
 func (r *RemediationReconciler) schedule(ctx context.Context) (ctrl.Result, error) {
+	pl, err := pause.Get(ctx, r.Client, r.Namespace)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if pl.Suspended() {
+		// No grants while the pipeline is suspended: the queue keeps its
+		// order and priorities, and the resume wakes the scheduler.
+		return ctrl.Result{}, nil
+	}
+	now := r.now()
 	var list v1alpha1.RemediationList
 	if err := r.List(ctx, &list, client.InNamespace(r.Namespace)); err != nil {
 		return ctrl.Result{}, err
@@ -140,6 +155,7 @@ func (r *RemediationReconciler) schedule(ctx context.Context) (ctrl.Result, erro
 				Name:      rem.Name,
 				Priority:  rem.Spec.Priority,
 				QueuedAt:  rem.CreationTimestamp.Time,
+				Paused:    pl.PausedBetween(rem.CreationTimestamp.Time, now),
 				Expedited: r.expedited(ctx, rem.Namespace, rem.Spec.FindingRef.Name),
 			})
 		}
@@ -148,7 +164,7 @@ func (r *RemediationReconciler) schedule(ctx context.Context) (ctrl.Result, erro
 	if maxConcurrent <= 0 {
 		maxConcurrent = 1
 	}
-	for _, name := range schedule.Pick(pending, maxConcurrent-running, r.now(), r.Aging) {
+	for _, name := range schedule.Pick(pending, maxConcurrent-running, now, r.Aging) {
 		if err := r.grant(ctx, name); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -218,6 +234,14 @@ func (r *RemediationReconciler) run(ctx context.Context, req ctrl.Request) (ctrl
 	switch rem.Status.Phase {
 	case v1alpha1.RunRunning:
 		if rem.Status.JobRef == nil {
+			// A run granted just before the pipeline was suspended waits
+			// for the resume to start its agent.
+			if suspended, err := pause.Suspended(ctx, r.Client, rem.Namespace); err != nil {
+				return ctrl.Result{}, err
+			} else if suspended {
+				r.held.Hold(req.NamespacedName)
+				return ctrl.Result{}, nil
+			}
 			return r.launch(ctx, &rem)
 		}
 		return r.collect(ctx, &rem)
@@ -316,6 +340,9 @@ func (r *RemediationReconciler) launch(ctx context.Context, rem *v1alpha1.Remedi
 
 // collect applies the result once the Job finishes.
 func (r *RemediationReconciler) collect(ctx context.Context, rem *v1alpha1.Remediation) (ctrl.Result, error) {
+	if meta.IsStatusConditionTrue(rem.Status.Conditions, v1alpha1.ConditionResultHeld) {
+		return r.release(ctx, rem)
+	}
 	if rem.Status.Stage != nil {
 		// Collected on an earlier pass: the agent's work is recorded and
 		// stashed, and only the forge writes remain. The Job is not
@@ -326,7 +353,9 @@ func (r *RemediationReconciler) collect(ctx context.Context, rem *v1alpha1.Remed
 	st, err := r.Runner.Status(ctx, rem.Status.JobRef.Name)
 	if err != nil {
 		if kerrors.IsNotFound(err) {
-			return ctrl.Result{}, r.fail(ctx, rem, "aborted", "agent job vanished before reporting", nil, nil)
+			return r.settle(ctx, rem, heldresult.Result{Failure: &heldresult.Failure{
+				Outcome: "aborted", Detail: "agent job vanished before reporting",
+			}})
 		}
 		return ctrl.Result{}, err
 	}
@@ -339,7 +368,9 @@ func (r *RemediationReconciler) collect(ctx context.Context, rem *v1alpha1.Remed
 		// failing to fetch the artifact). That Job can never report, so the
 		// run fails and the finding re-queues within its attempt budget
 		// instead of backing off on a Job that cannot succeed.
-		return ctrl.Result{}, r.fail(ctx, rem, agentresult.OutcomePrepareFailed, ns.Detail(), nil, nil)
+		return r.settle(ctx, rem, heldresult.Result{Failure: &heldresult.Failure{
+			Outcome: agentresult.OutcomePrepareFailed, Detail: ns.Detail(),
+		}})
 	}
 	if err != nil {
 		return ctrl.Result{}, err
@@ -355,10 +386,105 @@ func (r *RemediationReconciler) collect(ctx context.Context, rem *v1alpha1.Remed
 	if retryAfter > 0 {
 		return ctrl.Result{RequeueAfter: retryAfter}, nil
 	}
+	return r.settle(ctx, rem, heldresult.Result{Events: out.Events, Record: transcript})
+}
 
+// settle applies a collected run's result, or, while the pipeline is
+// suspended, keeps it for the resume: the run's work is collected and
+// archived, but the finding does not move and nothing is pushed. A result
+// too large to keep is applied at once rather than lost; its push still
+// waits, because publish checks the switch too.
+func (r *RemediationReconciler) settle(
+	ctx context.Context, rem *v1alpha1.Remediation, res heldresult.Result,
+) (ctrl.Result, error) {
+	suspended, err := pause.Suspended(ctx, r.Client, rem.Namespace)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if suspended {
+		kept, err := heldresult.Put(ctx, r.Client, rem, remGVK, transcriptLabels(rem), res)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if kept {
+			r.held.Hold(client.ObjectKeyFromObject(rem))
+			return ctrl.Result{}, r.markHeld(ctx, rem)
+		}
+		r.log().LogAttrs(ctx, slog.LevelWarn, "remediation result too large to hold; recording it while suspended",
+			slog.String("remediation", rem.Name))
+	}
+	return r.dispatch(ctx, rem, res)
+}
+
+// release applies a result held while the pipeline was suspended, once it
+// has resumed.
+func (r *RemediationReconciler) release(ctx context.Context, rem *v1alpha1.Remediation) (ctrl.Result, error) {
+	if suspended, err := pause.Suspended(ctx, r.Client, rem.Namespace); err != nil {
+		return ctrl.Result{}, err
+	} else if suspended {
+		r.held.Hold(client.ObjectKeyFromObject(rem))
+		return ctrl.Result{}, nil
+	}
+	res, err := heldresult.Get(ctx, r.reader(), rem.Namespace, rem.Name)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if res == nil {
+		res = &heldresult.Result{Failure: &heldresult.Failure{
+			Outcome: "aborted", Detail: "the result held while patchy was suspended is gone",
+		}}
+	}
+	r.log().LogAttrs(ctx, slog.LevelInfo, "applying a remediation result held while suspended",
+		slog.String("remediation", rem.Name))
+	return r.dispatch(ctx, rem, *res)
+}
+
+// markHeld sets the ResultHeld condition on a run whose result waits for
+// the resume.
+func (r *RemediationReconciler) markHeld(ctx context.Context, rem *v1alpha1.Remediation) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var cur v1alpha1.Remediation
+		if err := r.Get(ctx, client.ObjectKeyFromObject(rem), &cur); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		if !meta.SetStatusCondition(&cur.Status.Conditions, metav1.Condition{
+			Type: v1alpha1.ConditionResultHeld, Status: metav1.ConditionTrue,
+			Reason:             v1alpha1.ReasonPipelineSuspended,
+			Message:            "the run finished while patchy was suspended; its result is applied on resume",
+			ObservedGeneration: cur.Generation,
+		}) {
+			return nil
+		}
+		return r.Status().Update(ctx, &cur)
+	})
+}
+
+// releaseHeld marks a held result as applied, in the same write that
+// records the run, so a run is never left both recorded and held.
+func releaseHeld(conds *[]metav1.Condition, generation int64) {
+	if meta.FindStatusCondition(*conds, v1alpha1.ConditionResultHeld) == nil {
+		return
+	}
+	meta.SetStatusCondition(conds, metav1.Condition{
+		Type: v1alpha1.ConditionResultHeld, Status: metav1.ConditionFalse,
+		Reason: v1alpha1.ReasonPipelineResumed, Message: "applied after patchy resumed",
+		ObservedGeneration: generation,
+	})
+}
+
+// dispatch routes a collected result: a run that never reported fails; a
+// failed, fatal or unsuccessful run fails or hands off; a successful one
+// is stashed, recorded and published.
+func (r *RemediationReconciler) dispatch(
+	ctx context.Context, rem *v1alpha1.Remediation, res heldresult.Result,
+) (ctrl.Result, error) {
+	if f := res.Failure; f != nil {
+		return ctrl.Result{}, r.fail(ctx, rem, f.Outcome, f.Detail, nil, res.Record)
+	}
+	transcript, evs := res.Record, res.Events
 	var result *envelope.Remediation
-	if transcript.FailDetail != "" {
-		for _, e := range out.Events {
+	if transcript != nil && transcript.FailDetail != "" {
+		for _, e := range evs {
 			if e.Type == envelope.TypeRemediation {
 				result = e.Remediation
 			}
@@ -366,7 +492,7 @@ func (r *RemediationReconciler) collect(ctx context.Context, rem *v1alpha1.Remed
 		return ctrl.Result{}, r.fail(ctx, rem, runarchive.OutcomeArchiveFailed, transcript.FailDetail,
 			stageOf(result), transcript)
 	}
-	for _, e := range out.Events {
+	for _, e := range evs {
 		switch e.Type {
 		case envelope.TypeRemediation:
 			result = e.Remediation
@@ -424,6 +550,16 @@ func (r *RemediationReconciler) publish(
 		return ctrl.Result{}, r.abandon(ctx, rem, fmt.Sprintf(
 			"the finding moved to %s before the fix was pushed", fnd.Status.Phase))
 	}
+	pl, err := pause.Get(ctx, r.Client, rem.Namespace)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if pl.Suspended() {
+		// The fix is collected and kept; the push and the pull request wait
+		// for the resume.
+		r.held.Hold(client.ObjectKeyFromObject(rem))
+		return ctrl.Result{}, nil
+	}
 	now := r.now()
 	if fe := rem.Status.ForgeError; fe != nil {
 		switch {
@@ -436,7 +572,7 @@ func (r *RemediationReconciler) publish(
 				slog.String("remediation", rem.Name), slog.String("operation", fe.Operation),
 				slog.String("by", fnd.Spec.Retry.By))
 		default:
-			if wait, ok := forgeerr.Wait(fe, now); ok {
+			if wait, ok := forgeerr.WaitPaused(fe, now, pl); ok {
 				return ctrl.Result{RequeueAfter: wait}, nil
 			}
 		}
@@ -455,7 +591,7 @@ func (r *RemediationReconciler) publish(
 		return ctrl.Result{}, r.failCollected(ctx, rem, "aborted", detail)
 	}
 
-	err := r.succeed(ctx, rem, &fnd, in)
+	err = r.succeed(ctx, rem, &fnd, in)
 	if err == nil {
 		return ctrl.Result{}, nil
 	}
@@ -482,7 +618,8 @@ func (r *RemediationReconciler) forgeFailed(
 	ctx context.Context, rem *v1alpha1.Remediation, step *forgeStepError, now time.Time,
 ) (ctrl.Result, error) {
 	failure := forge.Classify(step.err)
-	next := r.ForgeRetry.Record(rem.Status.ForgeError, step.op, failure, now)
+	pl, _ := pause.Get(ctx, r.Client, rem.Namespace) // a failed read counts the window unshifted
+	next := r.ForgeRetry.RecordPaused(rem.Status.ForgeError, step.op, failure, now, pl)
 	commit := step.commit
 	if pe, ok := errors.AsType[*ghclient.PushError](step.err); ok {
 		commit = pe.Commit
@@ -672,6 +809,7 @@ func (r *RemediationReconciler) recordResult(
 		transcript.Apply(cur.Status.Stage, &cur.Status.Conditions, cur.Generation)
 		cur.Status.Report = agentresult.TruncateReport(result.ReportMarkdown)
 		cur.Status.Confidence = agentresult.FormatConfidence(result.Confidence)
+		releaseHeld(&cur.Status.Conditions, cur.Generation)
 		if err := r.Status().Update(ctx, &cur); err != nil {
 			return err
 		}
@@ -968,6 +1106,7 @@ func (r *RemediationReconciler) stampChild(
 			Message:            result.Detail,
 			ObservedGeneration: cur.Generation,
 		})
+		releaseHeld(&cur.Status.Conditions, cur.Generation)
 		return r.Status().Update(ctx, &cur)
 	})
 }
@@ -1045,6 +1184,8 @@ func (r *RemediationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&v1alpha1.Remediation{}, mapSelf).
 		Watches(&batchv1.Job{}, mapJob).
 		Watches(&v1alpha1.Finding{}, mapFinding, builder.WithPredicates(findingChanged)).
+		Watches(&v1alpha1.Pipeline{}, r.held.Resumed(), builder.WithPredicates(pause.Toggled)).
+		Watches(&v1alpha1.Pipeline{}, pause.EnqueueOne(remSchedulerRequest), builder.WithPredicates(pause.Toggled)).
 		Named("remediation-run").
 		Complete(r)
 }

@@ -6,16 +6,29 @@ import {
   dataMode,
   fetchConfig,
   fetchFinding,
+  fetchPipeline,
   fetchRollups,
   postAction,
   postAdmin,
   postBackfill,
+  postPipeline,
   subscribe,
   subscribeConfig,
+  subscribePipeline,
   type ActionOptions,
 } from "./api";
 import { consumeLogoutMarker, readAuthError, readGitHubError, readProvider, signInURL, signOut } from "./auth";
-import type { ActionVerb, AdminVerb, ConfigDataset, DatasetHeader, Finding, FindingsPage, Phase } from "./types";
+import type {
+  ActionVerb,
+  AdminVerb,
+  ConfigDataset,
+  DatasetHeader,
+  Finding,
+  FindingsPage,
+  Phase,
+  PipelineState,
+  PipelineVerb,
+} from "./types";
 import { emptySelection, isFiltered, selectionFromSearch, selectionSearch, type Selection } from "./filters";
 import { useFindingsList } from "./findingsList";
 import { hrefForList, parseRoute, setListQuery, useRoute } from "./router";
@@ -26,6 +39,7 @@ import { FindingsTable } from "./components/FindingsTable";
 import { FindingsOverview } from "./components/FindingsOverview";
 import { FindingsFilter } from "./components/FindingsFilter";
 import { MetricsView } from "./components/MetricsView";
+import { PipelineBanner } from "./components/PipelineBanner";
 import { RepositoriesView } from "./components/RepositoriesView";
 import { Toasts, type ToastItem } from "./components/Toast";
 import { TopBar } from "./components/TopBar";
@@ -277,6 +291,44 @@ export function App() {
     [load, persona, pushToast],
   );
 
+  // The Pipeline switch: whether patchy is suspended as a whole. Every page
+  // shows it, so it loads once and follows its own SSE signal. A failed read
+  // (no session yet, no grant) just shows no banner.
+  const [pipeline, setPipeline] = useState<PipelineState | null>(null);
+  const [pipelineBusy, setPipelineBusy] = useState(false);
+  const loadPipeline = useCallback(() => {
+    fetchPipeline()
+      .then(setPipeline)
+      .catch(() => setPipeline(null));
+  }, []);
+  useEffect(() => {
+    loadPipeline();
+    return subscribePipeline(loadPipeline);
+  }, [loadPipeline]);
+  const onPipeline = useCallback(
+    async (verb: PipelineVerb, reason: string) => {
+      setPipelineBusy(true);
+      try {
+        setPipeline(await postPipeline(verb, reason, mode === "demo" ? persona : undefined));
+        pushToast(
+          verb === "suspend"
+            ? "Patchy is suspended. Work stops at the next step; new alerts are still recorded."
+            : "Patchy resumed. Held work carries on from where it stopped.",
+          "green",
+        );
+      } catch (e) {
+        if (e instanceof AuthRequiredError) {
+          setFindingsBlocked("unauthenticated");
+        } else {
+          pushToast(e instanceof Error ? e.message : String(e), "red");
+        }
+      } finally {
+        setPipelineBusy(false);
+      }
+    },
+    [mode, persona, pushToast],
+  );
+
   // The repositories page reports a lost session or a missing grant the
   // way every other view does.
   const onRepositoriesAuthError = useCallback((e: AuthRequiredError | ForbiddenError) => {
@@ -303,6 +355,7 @@ export function App() {
   const configView = mode === "demo" ? persona.configView : Boolean(dataset?.user?.configView);
   const integrationActions =
     mode === "demo" ? persona.integrationActions : (dataset?.user?.integrationActions ?? []);
+  const pipelineActions = mode === "demo" ? persona.pipelineActions : (pipeline?.actions ?? []);
 
 
   const panel = (title: string, detail: string, actions?: ComponentChildren) => (
@@ -372,6 +425,10 @@ export function App() {
         canBackfill={integrationActions.includes("backfill")}
         backfillBusy={backfillBusy}
         onBackfill={(name, repos) => void onBackfill(name, repos)}
+        pipeline={pipeline}
+        pipelineActions={pipelineActions}
+        pipelineBusy={pipelineBusy}
+        onPipeline={(verb, reason) => void onPipeline(verb, reason)}
       />
     );
   } else if (route.view === "repositories") {
@@ -450,6 +507,9 @@ export function App() {
         onAdmin={(verb) => void onAdmin(verb)}
       />
       <main id="main" tabIndex={-1} class="mx-auto w-[min(1240px,calc(100%-40px))] pt-7 pb-20 outline-none max-sm:w-[calc(100%-32px)]">
+        {findingsBlocked === "unauthenticated" ? null : (
+          <PipelineBanner state={pipeline} canResume={configView && pipelineActions.includes("resume")} />
+        )}
         {body}
       </main>
       <Toasts toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />

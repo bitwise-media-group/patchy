@@ -16,6 +16,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/bitwise-media-group/patchy/internal/cli"
+	"github.com/bitwise-media-group/patchy/internal/controller/pipeline"
 	"github.com/bitwise-media-group/patchy/internal/controller/remediation"
 	"github.com/bitwise-media-group/patchy/internal/controller/rollup"
 	"github.com/bitwise-media-group/patchy/internal/forge"
@@ -246,6 +247,17 @@ func serve(ctx context.Context, opts *cli.Options) error {
 		Log:       log,
 	}
 	if err := roll.SetupWithManager(mgr); err != nil {
+		return err
+	}
+	// The namespace's Pipeline switch: this binary is its single status
+	// writer (the record of pauses every waiting-period clock leaves out).
+	pipe := &pipeline.Reconciler{
+		Client:    mgr.GetClient(),
+		Namespace: namespace,
+		Events:    mgr.GetEventRecorder("remediation-controller"),
+		Log:       log,
+	}
+	if err := pipe.SetupWithManager(mgr); err != nil {
 		return err
 	}
 

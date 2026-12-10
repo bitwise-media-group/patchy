@@ -18,7 +18,7 @@ import type { RollupSlice, SliceKind } from "./rollups";
 
 export type TabId = "overview" | "alerts" | "timeline" | "investigation" | "remediation";
 
-export type ConfigSection = "forges" | "integrations" | "enhancers";
+export type ConfigSection = "forges" | "integrations" | "enhancers" | "pipeline";
 
 export type Route =
   | { view: "list"; query: string }
@@ -29,7 +29,7 @@ export type Route =
 
 const TABS: TabId[] = ["overview", "alerts", "timeline", "investigation", "remediation"];
 const SLICE_KINDS: SliceKind[] = ["repository", "model", "harness", "match"];
-const SECTIONS: ConfigSection[] = ["forges", "integrations", "enhancers"];
+const SECTIONS: ConfigSection[] = ["forges", "integrations", "enhancers", "pipeline"];
 
 export function parseRoute(hash: string): Route {
   const raw = hash.replace(/^#\/?/, "");

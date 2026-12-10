@@ -14,8 +14,13 @@ Your RBAC decides whether the write is allowed. The CLI checks the 'resume'
 verb before writing, and the cluster's admission policy enforces it for every
 client.
 
+`patchy resume all` resumes patchy as a whole after `patchy suspend all`. Held
+work carries on from where it stopped: the queue keeps its order, and waiting
+periods (accumulation, minimum age, retry windows) leave out the paused time. It
+needs the 'resume' verb on pipelines.
+
 ```
-patchy resume finding <name...> [flags]
+patchy resume (finding <name...>|all) [flags]
 ```
 
 ### Examples
@@ -24,6 +29,7 @@ patchy resume finding <name...> [flags]
   patchy resume finding my-finding
   patchy resume finding -l patchy.bitwisemedia.uk/severity=critical
   patchy resume finding my-finding --dry-run
+  patchy resume all
 ```
 
 ### Options

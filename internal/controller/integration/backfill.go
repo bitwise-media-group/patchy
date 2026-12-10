@@ -18,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -27,6 +28,7 @@ import (
 	"github.com/bitwise-media-group/patchy/internal/forgeerr"
 	"github.com/bitwise-media-group/patchy/internal/ghas"
 	"github.com/bitwise-media-group/patchy/internal/ghclient"
+	"github.com/bitwise-media-group/patchy/internal/pause"
 	"github.com/bitwise-media-group/patchy/pkg/source"
 )
 
@@ -79,6 +81,9 @@ type BackfillReconciler struct {
 	ListerFor func(
 		ctx context.Context, integ *v1alpha1.Integration, onRepoError ghclient.RepoErrorFunc,
 	) (lister source.Lister, ok bool, err error)
+
+	// held are the requests waiting for the pipeline to resume.
+	held pause.Held
 }
 
 // SetupWithManager wires the reconciler. Integration changes wake the
@@ -89,6 +94,7 @@ func (r *BackfillReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.BackfillRequest{}).
 		Watches(&v1alpha1.Integration{}, handler.EnqueueRequestsFromMapFunc(r.requestsFor)).
+		Watches(&v1alpha1.Pipeline{}, r.held.Resumed(), builder.WithPredicates(pause.Toggled)).
 		Named("backfillrequest").
 		Complete(r)
 }
@@ -162,6 +168,14 @@ func (r *BackfillReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	// A request filed without a grant waits for an operator's decision.
 	if res, err, waiting := r.awaitDecision(ctx, &bfr, now); waiting {
 		return res, err
+	}
+	// A suspended pipeline holds the walk the same way, and the resume
+	// wakes it rather than the hold's poll.
+	if suspended, err := pause.Suspended(ctx, r.Client, bfr.Namespace); err != nil {
+		return ctrl.Result{}, err
+	} else if suspended {
+		r.held.Hold(req.NamespacedName)
+		return r.hold(ctx, &bfr, msgPipelineSuspended)
 	}
 
 	var integ v1alpha1.Integration
@@ -295,6 +309,10 @@ func backfillBackoff(attempts int32) time.Duration {
 	}
 	return min(d, backfillRetryCap)
 }
+
+// msgPipelineSuspended is a held request's status.error while the whole
+// pipeline is suspended.
+const msgPipelineSuspended = "patchy is suspended"
 
 // hold parks a request its Integration cannot run yet.
 func (r *BackfillReconciler) hold(ctx context.Context, bfr *v1alpha1.BackfillRequest, msg string) (ctrl.Result, error) {

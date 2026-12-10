@@ -70,6 +70,12 @@ resources as the state machine and GitHub issues as a human-facing projection.
    still readable, then either falls back to the ConfigMap transcript (fail open, the default) or fails the run
    (`archive_failed`, finding `Failed`). Patchy never deletes or overwrites an archived object: retention, lock
    and keys are the bucket's policy, so the record outlives the finding's TTL.
+10. An operator can suspend patchy as a whole and resume it later, from the status page's configuration view or
+    the CLI (`patchy suspend all`), for upgrades, forge incidents and spend control. While suspended, deliveries
+    are still recorded as findings, but nothing advances, nothing calls a forge or a model provider, and no new
+    agent Job starts. Runs already going finish and are collected, and their verdicts are applied on resume. The
+    resume carries on from where patchy stopped: queues keep their order, and every waiting period (accumulation,
+    minimum age, queue aging, forge retry windows) leaves out the paused time.
 
 ## Architecture
 
@@ -150,6 +156,14 @@ human retry (`spec.retry`), which resumes only the stopped step — a stalled pu
 made, and never runs the agent again.
 Each edge has exactly one writer component; the transition table lives in `api/v1alpha1/transitions.go` and is
 enforced by `SetPhase`.
+
+Above the per-finding state sits one namespace-wide switch: the `Pipeline` resource named `patchy`, absent until
+the first suspend. Humans write its spec (`spec.suspend`, `spec.resumed`); every controller reads it from its cache
+before a step that would move a phase, start a Job or call a forge, and holds the object without spending an attempt
+or a backoff (`internal/pause`). Each controller remembers what it held and wakes exactly those objects when the
+switch is lifted. The remediation-controller is the single writer of the switch's status, the record of finished
+pauses that the waiting-period clocks subtract. A run that finishes while suspended keeps its collected result in
+a ConfigMap (`internal/heldresult`, the `ResultHeld` condition) until the resume.
 
 ### Isolation model
 

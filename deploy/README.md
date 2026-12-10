@@ -167,6 +167,12 @@ policy does the same for BackfillRequests: a request that runs at once needs `ba
 operator with `backfill` may set `spec.decision`. The status server's scoped maintainer verbs (`backfill-maintained`,
 `approve-maintained`, `expedite-maintained`) are honoured by the status page alone, so no policy mentions them.
 
+Suspending and resuming patchy as a whole are the custom verbs `suspend` and `resume` on
+`pipelines.patchy.bitwisemedia.uk`, a separate grant from the same verbs on findings. The `patchy-pipeline-actions`
+policy enforces them on the namespace's `Pipeline` switch (setting `spec.suspend`, clearing it, deleting a suspended
+Pipeline). The Pipeline needs no manifest: a namespace without one runs, and the status page or `patchy suspend all`
+creates it on the first suspend. Every controller reads it, and the remediation-controller writes its status.
+
 **Migration notes (pre-1.0 breaking changes):**
 
 - `replay` and `reset` used to be verbs on `findings`. They moved to `integrations`, which is the resource they stamp

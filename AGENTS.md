@@ -46,7 +46,7 @@ Many binaries, one module. "Not monolithic" means separate binaries and deployme
   scheduler limits concurrency, launches agent Jobs, and routes verdicts onto the Finding.
 - `cmd/remediation-controller`: queue admission (approvals and revivals), the priority scheduler, remediation agent
   Jobs, and the changeset push and PR through `internal/forge` (the only write credential). It also hosts the rollup
-  and TTL loop.
+  and TTL loop, and the single status writer of the namespace's `Pipeline` switch (`internal/controller/pipeline`).
 - `cmd/agent-runner`: the coding-agent runtime inside the pod. It runs one stage per Job (`investigate` or
   `remediate`) through `claude -p` or `codex exec`, and writes results as a `PATCHY-EVENT:` JSONL stream on stdout. It
   never talks to GitHub or the Kubernetes API. A claude or codex pod holds no credential at all. Model traffic goes
@@ -79,6 +79,8 @@ Many binaries, one module. "Not monolithic" means separate binaries and deployme
   - OIDC sign-in;
   - the approve, retry, recheck, expedite, suspend and resume actions, each gated by an access review;
   - the user-menu demo tools (replay sets Integration `spec.replay`; reset sets Integration `spec.reset`);
+  - the configuration view's switch that suspends and resumes patchy as a whole (`/api/pipeline`, the `suspend` and
+    `resume` verbs on pipelines), and the banner every view shows while suspended;
   - backfills: it creates `BackfillRequest`s (at once on `backfill`, at once on `backfill-maintained` for a repository
     the linked GitHub identity maintains, or as a request any viewer may file), with one open request per repository,
     a per-repository cooldown (`--repository-backfill-cooldown`) and 10 waiting requests per user; operators approve or
@@ -89,16 +91,18 @@ Many binaries, one module. "Not monolithic" means separate binaries and deployme
 
   Every data route needs an authorised identity (metrics: `get` on findingrollups; findings: `get` on findings). Only
   auth mode none opens them, and with no auth config the server serves nothing. It writes SPEC only (`spec.approval`,
-  `spec.retry`, `spec.recheck`, `spec.expedite`, `spec.suspend`, and Integration `spec.replay` and `spec.reset`), plus
-  new `BackfillRequest`s and their one-time `spec.decision`. It never writes status or a phase, and never calls
+  `spec.retry`, `spec.recheck`, `spec.expedite`, `spec.suspend`, Integration `spec.replay` and `spec.reset`, and
+  Pipeline `spec.suspend` and `spec.resumed`), plus new `BackfillRequest`s and their one-time `spec.decision`, and the
+  `Pipeline` itself on the first suspend. It never writes status or a phase, and never calls
   GitHub: every GitHub call goes through the integration-controller.
 
 - `cmd/patchy`: the workstation CLI, and the only binary that is not deployed. It runs `patchy <verb> <noun>` with the
   caller's own kubeconfig, not through any controller: get, describe, review, browse and can-i, plus the six action
   verbs. Like status-server, it writes SPEC only, plus the `BackfillRequest`s it files and decides (`patchy backfill`,
-  `patchy approve|deny backfillrequest`). For direct API writes, the custom verbs are enforced by the
-  ValidatingAdmissionPolicies in `deploy/kustomize/base/admission-policy.yaml` (`patchy-backfill-requests` covers
-  BackfillRequests). The CLI's own SelfSubjectAccessReview is
+  `patchy approve|deny backfillrequest`) and the `Pipeline` switch (`patchy suspend all`, `patchy resume all`). For
+  direct API writes, the custom verbs are enforced by the ValidatingAdmissionPolicies in
+  `deploy/kustomize/base/admission-policy.yaml` (`patchy-backfill-requests` covers BackfillRequests,
+  `patchy-pipeline-actions` the Pipeline). The CLI's own SelfSubjectAccessReview is
   only there to give a clearer error early.
 
   It also carries three command groups that need no cluster: `dev` (the generic-integration test harness), `mirror`
@@ -187,6 +191,9 @@ completions/        GENERATED shell completions. They are committed so the Homeb
   - `controller/investigation`: the gate and the analysis scheduler.
   - `controller/remediation`: the spawner, the priority scheduler, and push and PR.
   - `controller/rollup`: all-time stats and the finding TTL. The remediation binary hosts it.
+  - `controller/pipeline`: the single status writer of the namespace's `Pipeline` switch (the record of finished
+    pauses, the Suspended condition, an Event per suspend and resume, the `patchy.pipeline.suspended` gauge). The
+    remediation binary hosts it.
   - `controller/evaluation`: the Evaluation gate, the unit scheduler and the evaluation TTL. It is the only writer for
     both evaluation kinds. Their phases are local enums and never part of the Finding transition table.
 - `kube`: the controller-runtime manager wrapper: scheme, kubeconfig or in-cluster config, leader election, the
@@ -208,6 +215,14 @@ completions/        GENERATED shell completions. They are committed so the Homeb
   (kind, state retrying/blocked/stopped, stage, title, code, message, hint), so readers never word them separately.
   The two sources stay separate in the API (history versus retry state); rate-limit holds are not problems. Forge
   operation names live in `api/v1alpha1` (`ForgeOp*`), so it can place each in a stage.
+- `pause`: how every controller honours the namespace's `Pipeline` switch (suspend patchy as a whole). `Get` /
+  `Suspended` read it from the cache (none means running); `Since` and `Shift` leave paused time out of a waiting
+  period (the arithmetic is `v1alpha1.Pipeline.PausedBetween`); `Held` remembers what a reconciler set aside and its
+  `Resumed` handler wakes exactly those on resume, with `Toggled` as the watch predicate. A hold returns no error and
+  no requeue, and spends no attempt or backoff.
+- `heldresult`: a finished run's collected result (envelope events plus the archive record, or a never-reported
+  failure) kept in a ConfigMap owned by the run while the pipeline is suspended. The run carries `ResultHeld` until the
+  resume applies it.
 - `schedule`, `priority`, `stats`: pure logic. Slot picking with aging so nothing starves, the 0–100 scheduling score,
   and rollup delta arithmetic with OTel taps.
 - `labels`: the small set of human-facing labels the issue projection writes. It is one-way: labels are never parsed
@@ -229,7 +244,8 @@ completions/        GENERATED shell completions. They are committed so the Homeb
   - `auth` is who you are: OIDC, none, anonymous or unconfigured, plus cookie sessions, with no k8s imports. It also
     derives the GitHub link-cookie key (`LinkKey`: from the OIDC client secret, or `linkKeyFile` in modes anonymous and
     none). `authz` is what you may do: SubjectAccessReviews for the custom verbs (approve, retry, recheck, expedite,
-    suspend, resume, backfill, replay, reset, and the scoped `*-maintained` verbs) and native get, 15 per identity.
+    suspend, resume, backfill, replay, reset, the scoped `*-maintained` verbs, and suspend and resume on pipelines)
+    and native get, 17 per identity.
   - `ghlink` is the optional "Connect GitHub" link: the GitHub App user-to-server OAuth flow (PKCE) on
     `/oauth2/github/<integration>/{authorize,callback,disconnect}`, one sealed `HttpOnly` cookie per Integration bound
     to the patchy username, and lazy single-flight token refresh. Every GitHub call goes through `ghuser`. Sign-in
@@ -421,6 +437,11 @@ Every phase edge has exactly one writer component. The flow is
   failure.
 - `spec.expedite` skips accumulation and the minimum age, and moves the finding to the front of both schedulers'
   queues.
+
+Above every finding sits one namespace-wide switch, the `Pipeline` named `patchy` (absent until the first suspend).
+While its `spec.suspend` is set, no phase moves, no Job starts and nothing calls a forge, but deliveries are still
+recorded and running Jobs are collected (their verdicts held). It is not part of the transition table; see
+`internal/pause` and [Suspending patchy as a whole](docs/concepts/lifecycle.md#suspending-patchy-as-a-whole).
 
 Accumulation is a condition (`AccumulationComplete`), not a phase. `BackfillRequest` phases (`AwaitingApproval`,
 `Pending`, `Complete`, `Failed`, `Denied`) are a local enum with the integration-controller as their only writer, like

@@ -20,6 +20,7 @@ import (
 	"k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -32,6 +33,7 @@ import (
 	"github.com/bitwise-media-group/patchy/internal/ghas"
 	"github.com/bitwise-media-group/patchy/internal/ghclient"
 	"github.com/bitwise-media-group/patchy/internal/labels"
+	"github.com/bitwise-media-group/patchy/internal/pause"
 	"github.com/bitwise-media-group/patchy/internal/report"
 	"github.com/bitwise-media-group/patchy/internal/templates"
 	"github.com/bitwise-media-group/patchy/internal/wiz"
@@ -123,6 +125,9 @@ type FindingReconciler struct {
 	ForgeRetry forgeerr.Policy
 	// Log receives diagnostics; nil discards.
 	Log *slog.Logger
+
+	// held are the findings set aside while the pipeline is suspended.
+	held pause.Held
 }
 
 // Reconcile implements the projection control loop.
@@ -134,8 +139,18 @@ func (r *FindingReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	if !fnd.DeletionTimestamp.IsZero() {
 		return ctrl.Result{}, nil
 	}
+	pl, err := pause.Get(ctx, r.Client, fnd.Namespace)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if pl.Suspended() {
+		// The whole pipeline is suspended: no forge calls, and the
+		// accumulation window stands still. The resume wakes it.
+		r.held.Hold(req.NamespacedName)
+		return ctrl.Result{}, nil
+	}
 
-	requeue, err := r.closeAccumulation(ctx, &fnd)
+	requeue, err := r.closeAccumulation(ctx, &fnd, pl)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -190,7 +205,7 @@ func (r *FindingReconciler) step(
 	ctx context.Context, fnd *v1alpha1.Finding, op string, ops []string,
 	run func(context.Context, *v1alpha1.Finding) error, requeue time.Duration,
 ) (ok bool, res ctrl.Result, err error) {
-	if held, wait := r.forgeHeld(fnd, ops); held {
+	if held, wait := r.forgeHeld(ctx, fnd, ops); held {
 		return false, ctrl.Result{RequeueAfter: wait}, nil
 	}
 	runErr := run(ctx, fnd)
@@ -212,7 +227,8 @@ func (r *FindingReconciler) step(
 // forgeHeld reports whether a step must not call the forge yet: one of its
 // operations is backing off (wait is how long), or has stalled and no
 // human retry has come since (wait is zero: the retry requeues it).
-func (r *FindingReconciler) forgeHeld(fnd *v1alpha1.Finding, ops []string) (bool, time.Duration) {
+func (r *FindingReconciler) forgeHeld(ctx context.Context, fnd *v1alpha1.Finding, ops []string) (bool, time.Duration) {
+	pl, _ := pause.Get(ctx, r.Client, fnd.Namespace) // a failed read waits on the unshifted backoff
 	for _, op := range ops {
 		e := v1alpha1.ForgeErrorFor(fnd.Status.ForgeErrors, op)
 		switch {
@@ -222,7 +238,7 @@ func (r *FindingReconciler) forgeHeld(fnd *v1alpha1.Finding, ops []string) (bool
 				return true, 0
 			}
 		default:
-			if wait, ok := forgeerr.Wait(e, r.now()); ok {
+			if wait, ok := forgeerr.WaitPaused(e, r.now(), pl); ok {
 				return true, wait
 			}
 		}
@@ -243,7 +259,8 @@ func (r *FindingReconciler) forgeFailed(
 			prev = e
 		}
 	}
-	next := r.ForgeRetry.Record(prev, op, forge.Classify(cause), now)
+	pl, _ := pause.Get(ctx, r.Client, fnd.Namespace) // a failed read counts the window unshifted
+	next := r.ForgeRetry.RecordPaused(prev, op, forge.Classify(cause), now, pl)
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		var cur v1alpha1.Finding
 		if err := r.live().Get(ctx, client.ObjectKeyFromObject(fnd), &cur); err != nil {
@@ -404,8 +421,13 @@ func (r *FindingReconciler) resolveSource(ctx context.Context, fnd *v1alpha1.Fin
 }
 
 // closeAccumulation flips AccumulationComplete once the window elapses,
-// returning the remaining wait when it has not.
-func (r *FindingReconciler) closeAccumulation(ctx context.Context, fnd *v1alpha1.Finding) (time.Duration, error) {
+// returning the remaining wait when it has not. Time the pipeline spent
+// suspended since the finding was created extends the window, so a finding
+// still gathering alerts when patchy was suspended gathers for its full
+// window.
+func (r *FindingReconciler) closeAccumulation(
+	ctx context.Context, fnd *v1alpha1.Finding, pl *v1alpha1.Pipeline,
+) (time.Duration, error) {
 	if meta.IsStatusConditionTrue(fnd.Status.Conditions, v1alpha1.ConditionAccumulationComplete) {
 		return 0, nil
 	}
@@ -413,7 +435,8 @@ func (r *FindingReconciler) closeAccumulation(ctx context.Context, fnd *v1alpha1
 	if until == nil {
 		return 0, nil // ingest still initializing status; its update re-queues us
 	}
-	if wait := until.Sub(r.now()); wait > 0 {
+	now := r.now()
+	if wait := pause.Shift(pl, until.Time, fnd.CreationTimestamp.Time, now).Sub(now); wait > 0 {
 		return wait, nil
 	}
 	meta.SetStatusCondition(&fnd.Status.Conditions, metav1.Condition{
@@ -1294,6 +1317,7 @@ func (r *FindingReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&v1alpha1.Finding{}).
 		Watches(&v1alpha1.Investigation{}, mapChild).
 		Watches(&v1alpha1.Remediation{}, mapChild).
+		Watches(&v1alpha1.Pipeline{}, r.held.Resumed(), builder.WithPredicates(pause.Toggled)).
 		WithOptions(controller.Options{MaxConcurrentReconciles: max(1, r.Concurrency)}).
 		Named("finding-projection").
 		Complete(r)

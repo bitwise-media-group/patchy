@@ -74,6 +74,17 @@ func (p Policy) RetryWindow() time.Duration {
 // controller should try again by itself, and StalledAt set once it should
 // not.
 func (p Policy) Record(prev *v1alpha1.ForgeError, operation string, f Failure, now time.Time) v1alpha1.ForgeError {
+	return p.RecordPaused(prev, operation, f, now, nil)
+}
+
+// RecordPaused is Record for a namespace whose Pipeline may have been
+// suspended: the retry window leaves out the time patchy spent suspended
+// since the first failure, so a long pause does not stall an operation
+// that was still being retried when it began. A nil pipeline was never
+// suspended.
+func (p Policy) RecordPaused(
+	prev *v1alpha1.ForgeError, operation string, f Failure, now time.Time, pipeline *v1alpha1.Pipeline,
+) v1alpha1.ForgeError {
 	t := metav1.NewTime(now)
 	e := v1alpha1.ForgeError{
 		Operation:     operation,
@@ -91,7 +102,8 @@ func (p Policy) Record(prev *v1alpha1.ForgeError, operation string, f Failure, n
 		e.Attempts = prev.Attempts + 1
 		e.FirstFailedAt = prev.FirstFailedAt
 	}
-	timedOut := now.Sub(e.FirstFailedAt.Time) >= p.RetryWindow()
+	elapsed := now.Sub(e.FirstFailedAt.Time) - pipeline.PausedBetween(e.FirstFailedAt.Time, now)
+	timedOut := elapsed >= p.RetryWindow()
 	if f.Permanent || timedOut {
 		e.StalledAt = &t
 	} else {
@@ -116,10 +128,18 @@ func Backoff(attempts int32) time.Duration {
 // false when there is nothing to wait for: no record, or one already due.
 // A stalled record never comes due by itself; callers check Stalled first.
 func Wait(e *v1alpha1.ForgeError, now time.Time) (time.Duration, bool) {
+	return WaitPaused(e, now, nil)
+}
+
+// WaitPaused is Wait for a namespace whose Pipeline may have been
+// suspended: the backoff resumes where it stood rather than counting the
+// suspended time, so the operations that were backing off when patchy was
+// suspended do not all come due together on the resume.
+func WaitPaused(e *v1alpha1.ForgeError, now time.Time, pipeline *v1alpha1.Pipeline) (time.Duration, bool) {
 	if e == nil || e.RetryAt == nil {
 		return 0, false
 	}
-	d := e.RetryAt.Sub(now)
+	d := e.RetryAt.Sub(now) + pipeline.PausedBetween(e.LastFailedAt.Time, now)
 	return d, d > 0
 }
 

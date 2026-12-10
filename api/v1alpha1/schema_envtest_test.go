@@ -297,6 +297,10 @@ func TestSchemaValidation(t *testing.T) {
 		testBackfillRequestSchema(ctx, t, c)
 	})
 
+	t.Run("pipeline switch is a singleton", func(t *testing.T) {
+		testPipelineSchema(ctx, t, c)
+	})
+
 	t.Run("github user authorization takes a client ID", func(t *testing.T) {
 		testUserAuthorizationSchema(ctx, t, c)
 	})
@@ -684,4 +688,23 @@ func testAzureIntegrationSchema(ctx context.Context, t *testing.T, c client.Clie
 	if err := c.Create(ctx, strayBlock); err == nil {
 		t.Error("Create(google-cloud integration carrying an azure block) = nil, want CEL rejection")
 	}
+}
+
+// The Pipeline switch is a singleton: only the one named patchy exists.
+func testPipelineSchema(ctx context.Context, t *testing.T, c client.Client) {
+	t.Run("pipeline must be named patchy", func(t *testing.T) {
+		bad := &patchyv1.Pipeline{Name: "other", Namespace: "default"}
+		if err := c.Create(ctx, bad); err == nil {
+			t.Error("Create(pipeline named other) = nil, want CEL rejection")
+		}
+	})
+	t.Run("pipeline named patchy is accepted", func(t *testing.T) {
+		good := &patchyv1.Pipeline{
+			Name: patchyv1.PipelineName, Namespace: "default",
+			Spec: patchyv1.PipelineSpec{Suspend: &patchyv1.PipelineSuspension{By: "op", At: metav1.Now()}},
+		}
+		if err := c.Create(ctx, good); err != nil {
+			t.Errorf("Create(pipeline) = %v, want nil", err)
+		}
+	})
 }

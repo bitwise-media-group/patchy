@@ -146,6 +146,11 @@ metadata:
     labels:
         {{- include "patchy.labels" (dict "root" . "name" $name) | nindent 8 }}
 rules:
+    # The namespace's Pipeline switch (suspend and resume patchy as a
+    # whole): every step that advances the pipeline checks it.
+    - apiGroups: [patchy.bitwisemedia.uk]
+      resources: [pipelines]
+      verbs: [get, list, watch]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [evaluations]
       verbs: [create, get, list, watch, delete]

@@ -19,6 +19,8 @@ import type {
   FindingsQuery,
   GitHubRepositoriesPayload,
   OfflineDataset,
+  PipelineState,
+  PipelineVerb,
   RepositoriesPayload,
   RepositoryAccessPayload,
   RepositoryBackfillResult,
@@ -551,6 +553,71 @@ export async function disconnectGitHub(integration: string): Promise<void> {
     return;
   }
   await requestWithMessage<void>(`/oauth2/github/${encodeURIComponent(integration)}/disconnect`, { method: "POST" });
+}
+
+// ---- pipeline switch ----------------------------------------------------------
+
+// The demo's switch lives in memory, so suspending in the demo shows the
+// banner and the resume clears it without a server. A route carrying
+// ?suspended (#/config?suspended) starts the demo suspended, which is how
+// the docs screenshot the banner and the switch.
+let demoPipeline: PipelineState = initialDemoPipeline();
+
+function initialDemoPipeline(): PipelineState {
+  if (typeof location === "undefined" || !/[?&]suspended(&|$)/.test(location.hash)) {
+    return { suspended: false, acknowledged: true };
+  }
+  return {
+    suspended: true,
+    acknowledged: true,
+    by: "ops@acme.example",
+    at: new Date(Date.now() - 95 * 60 * 1000).toISOString(),
+    reason: "Upgrading patchy to 0.17; back by 11:00",
+    totalPaused: 3 * 3600,
+  };
+}
+
+// fetchPipeline loads whether patchy is suspended as a whole. Snapshot mode
+// is never suspended.
+export async function fetchPipeline(): Promise<PipelineState> {
+  if (dataMode() !== "live") return { ...demoPipeline };
+  return request<PipelineState>("/api/pipeline");
+}
+
+// postPipeline suspends (with an optional reason) or resumes patchy as a
+// whole, and answers with the new state.
+export async function postPipeline(verb: PipelineVerb, reason = "", persona?: Persona): Promise<PipelineState> {
+  const mode = dataMode();
+  if (mode === "snapshot") throw new ForbiddenError("Snapshot is read-only.");
+  if (mode === "demo") {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const who = persona?.label ?? DEFAULT_PERSONA.label;
+    if (persona && !persona.pipelineActions.includes(verb)) {
+      throw new ForbiddenError(`Permission denied. User "${who}" may not ${verb} patchy (simulated).`);
+    }
+    const now = new Date().toISOString();
+    demoPipeline =
+      verb === "suspend"
+        ? demoPipeline.suspended
+          ? demoPipeline
+          : { ...demoPipeline, suspended: true, by: who, at: now, reason: reason.trim() || undefined }
+        : { ...demoPipeline, suspended: false, by: undefined, at: undefined, reason: undefined, resumedBy: who, resumedAt: now };
+    return { ...demoPipeline };
+  }
+  const init: RequestInit = { method: "POST" };
+  if (verb === "suspend" && reason.trim()) {
+    init.headers = { "content-type": "application/json" };
+    init.body = JSON.stringify({ reason: reason.trim() });
+  }
+  return requestWithMessage<PipelineState>(`/api/pipeline/${verb}`, init);
+}
+
+// subscribePipeline calls onChange whenever patchy is suspended or resumed.
+export function subscribePipeline(onChange: () => void): () => void {
+  if (dataMode() !== "live") return () => {};
+  const es = new EventSource("/events");
+  es.addEventListener("pipeline-changed", onChange);
+  return () => es.close();
 }
 
 // subscribeConfig opens the SSE stream for config-changed signals. It is a

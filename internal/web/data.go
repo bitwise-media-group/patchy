@@ -54,6 +54,10 @@ type User struct {
 	// (backfill-maintained, approve-maintained, expedite-maintained). The
 	// user menu hints "Connect GitHub" when these are held with no link.
 	MaintainedActions []string `json:"maintainedActions,omitempty"`
+	// PipelineActions are the granted verbs on the namespace's Pipeline
+	// switch (suspend, resume patchy as a whole) the configuration view's
+	// control checks.
+	PipelineActions []string `json:"pipelineActions,omitempty"`
 	// GitHub lists the Integrations the user may link a GitHub account
 	// through, and whether they have. Absent when linking is off.
 	GitHub []GitHubLink `json:"github,omitempty"`

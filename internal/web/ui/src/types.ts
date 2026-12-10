@@ -62,6 +62,29 @@ export type IntegrationVerb = "backfill" | "replay" | "reset";
 // linked GitHub identity administers or maintains.
 export type MaintainedVerb = "backfill-maintained" | "approve-maintained" | "expedite-maintained";
 
+// PipelineVerb suspends or resumes patchy as a whole (RBAC verbs on
+// pipelines, a separate grant from the per-finding suspend/resume).
+export type PipelineVerb = "suspend" | "resume";
+
+// PipelineState mirrors internal/web.PipelineState (GET /api/pipeline):
+// whether patchy is suspended as a whole, which every page shows.
+export interface PipelineState {
+  suspended: boolean;
+  // The suspension in force: who, when (RFC3339) and why.
+  by?: string;
+  at?: string;
+  reason?: string;
+  // The controllers have recorded the current state.
+  acknowledged?: boolean;
+  // The last resume.
+  resumedBy?: string;
+  resumedAt?: string;
+  // Seconds spent suspended in all finished suspensions.
+  totalPaused?: number;
+  // The caller's granted verbs on the switch.
+  actions?: PipelineVerb[];
+}
+
 // GitHubLink mirrors internal/web.GitHubLink: one github Integration the
 // user may link a GitHub account through, and whether they have.
 export interface GitHubLink {
@@ -491,6 +514,9 @@ export interface DatasetUser {
   // Granted scoped maintainer verbs; absent means none. The user menu hints
   // "Connect GitHub" when these are held with no link.
   maintainedActions?: MaintainedVerb[];
+  // Granted verbs on the Pipeline switch (suspend, resume patchy as a
+  // whole); absent means none.
+  pipelineActions?: PipelineVerb[];
   // The Integrations the user may link GitHub through; absent when linking
   // is off.
   github?: GitHubLink[];

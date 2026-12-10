@@ -37,6 +37,7 @@ func addKnownTypes(s *runtime.Scheme) error {
 		&Forge{}, &ForgeList{},
 		&Integration{}, &IntegrationList{},
 		&Investigation{}, &InvestigationList{},
+		&Pipeline{}, &PipelineList{},
 		&Remediation{}, &RemediationList{},
 		&Repository{}, &RepositoryList{},
 	)

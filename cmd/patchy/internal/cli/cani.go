@@ -19,18 +19,24 @@ import (
 
 func newCanICmd(opts *Options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "can-i [verb]",
+		Use:   "can-i [verb] [all]",
 		Short: "Show which actions your RBAC allows",
 		Long: "Show what you may do in this namespace.\n\n" +
 			"Each action is a custom RBAC verb, granted on its own. Holding 'approve' says\n" +
 			"nothing about 'suspend'. The per-finding verbs (approve, retry, recheck,\n" +
 			"expedite, suspend, resume) apply to findings. The integration-scoped verbs\n" +
-			"(backfill, replay, reset) apply to integrations. With no argument this prints\n" +
-			"every verb and your answer for each, which is the fastest way to see why\n" +
-			"something was refused.",
-		Example: "  patchy can-i\n  patchy can-i approve\n  patchy can-i backfill\n  patchy can-i approve -n patchy",
-		Args:    cobra.MaximumNArgs(1),
+			"(backfill, replay, reset) apply to integrations. Suspending and resuming patchy\n" +
+			"as a whole (suspend all, resume all) is a separate grant of the same two verbs\n" +
+			"on pipelines: ask with `can-i suspend all`. With no argument this prints every\n" +
+			"verb and your answer for each, which is the fastest way to see why something\n" +
+			"was refused.",
+		Example: "  patchy can-i\n  patchy can-i approve\n  patchy can-i backfill\n  patchy can-i suspend all\n" +
+			"  patchy can-i approve -n patchy",
+		Args: cobra.MaximumNArgs(2),
 		ValidArgsFunction: func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+			if len(args) == 1 && containsFold(action.PipelineVerbs, args[0]) {
+				return []string{"all"}, cobra.ShellCompDirectiveNoFileComp
+			}
 			if len(args) > 0 {
 				return nil, cobra.ShellCompDirectiveNoFileComp
 			}
@@ -38,21 +44,31 @@ func newCanICmd(opts *Options) *cobra.Command {
 				cobra.ShellCompDirectiveNoFileComp
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			verb := ""
-			if len(args) == 1 {
+			verb, noun := "", ""
+			if len(args) > 0 {
 				verb = args[0]
 			}
-			return runCanI(cmd.Context(), opts, verb)
+			if len(args) > 1 {
+				noun = args[1]
+			}
+			return runCanI(cmd.Context(), opts, verb, noun)
 		},
 	}
 	return cmd
 }
 
 // verbResource resolves which resource a verb is checked on: the per-finding
-// verbs on findings, and the integration-scoped ones (backfill, replay,
-// reset) on integrations. This matches the resource the admission policy's
+// verbs on findings, the integration-scoped ones (backfill, replay, reset) on
+// integrations, and suspend or resume of patchy as a whole (noun all or
+// pipeline) on pipelines. This matches the resource the admission policy's
 // authorizer names. get/list mean the findings read gate.
-func verbResource(verb string) (string, bool) {
+func verbResource(verb, noun string) (string, bool) {
+	if noun != "" {
+		if isPipelineNoun(strings.ToLower(verb), noun) {
+			return action.ResourcePipelines, true
+		}
+		return "", false
+	}
 	switch {
 	case containsFold(action.ActionVerbs, verb), strings.EqualFold(verb, "get"), strings.EqualFold(verb, "list"):
 		return "findings", true
@@ -62,7 +78,7 @@ func verbResource(verb string) (string, bool) {
 	return "", false
 }
 
-func runCanI(ctx context.Context, opts *Options, verb string) error {
+func runCanI(ctx context.Context, opts *Options, verb, noun string) error {
 	env, err := opts.Connect()
 	if err != nil {
 		return err
@@ -74,7 +90,11 @@ func runCanI(ctx context.Context, opts *Options, verb string) error {
 	// A single verb answers yes/no and says so in the exit code, so it can
 	// drive a shell conditional.
 	if verb != "" {
-		resource, ok := verbResource(verb)
+		resource, ok := verbResource(verb, noun)
+		if !ok && noun != "" {
+			return errUsage(fmt.Errorf("%s %s is not an action; only suspend all and resume all take a noun",
+				verb, noun))
+		}
 		if !ok {
 			return errUsage(fmt.Errorf("unknown verb %q; want one of: %s, %s, get, list",
 				verb, strings.Join(action.ActionVerbs, ", "), strings.Join(action.IntegrationVerbs, ", ")))
@@ -110,6 +130,15 @@ func runCanI(ctx context.Context, opts *Options, verb string) error {
 	d.Section("Integrations")
 	for _, v := range append([]string{"get", "list"}, action.IntegrationVerbs...) {
 		allowed, err := opts.access(ctx, env, "integrations", v)
+		if err != nil {
+			return err
+		}
+		d.Field(v, yesNo(allowed))
+	}
+
+	d.Section("Patchy as a whole (suspend all, resume all)")
+	for _, v := range action.PipelineVerbs {
+		allowed, err := opts.access(ctx, env, action.ResourcePipelines, v)
 		if err != nil {
 			return err
 		}

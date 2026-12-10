@@ -32,9 +32,9 @@ func sarClient(t *testing.T, calls *int, allow func(user, resource, verb string)
 				}
 				*calls++
 				switch res := sar.Spec.ResourceAttributes.Resource; res {
-				case "findings", "findingrollups", "integrations":
+				case "findings", "findingrollups", "integrations", "pipelines":
 				default:
-					t.Errorf("review resource = %q, want findings, findingrollups or integrations", res)
+					t.Errorf("review resource = %q, want findings, findingrollups, integrations or pipelines", res)
 				}
 				sar.Status.Allowed = allow(sar.Spec.User, sar.Spec.ResourceAttributes.Resource,
 					sar.Spec.ResourceAttributes.Verb)
@@ -55,6 +55,7 @@ func TestReviewerGrants(t *testing.T) {
 		wantIntegration []string
 		wantAdmin       []string
 		wantMaintained  []string
+		wantPipeline    []string
 	}{
 		{
 			name:     "viewer only",
@@ -79,6 +80,17 @@ func TestReviewerGrants(t *testing.T) {
 			wantIntegration: []string{VerbBackfill, VerbReplay, VerbReset},
 			wantAdmin:       []string{VerbReplay, VerbReset},
 			wantMaintained:  []string{"backfill-maintained", "approve-maintained", "expedite-maintained"},
+			wantPipeline:    []string{VerbSuspend, VerbResume},
+		},
+		{
+			// Suspending patchy as a whole is its own grant, on pipelines:
+			// the per-finding suspend on findings does not confer it, and
+			// it confers nothing on findings.
+			name: "pipeline switch only",
+			allow: func(_, resource, verb string) bool {
+				return resource == "pipelines" && (verb == VerbSuspend || verb == VerbResume)
+			},
+			wantPipeline: []string{VerbSuspend, VerbResume},
 		},
 		{
 			name:        "metrics only",
@@ -142,6 +154,12 @@ func TestReviewerGrants(t *testing.T) {
 			checkVerbs(t, "Integration", g.Integration, tc.wantIntegration)
 			checkVerbs(t, "Admin", g.Admin, tc.wantAdmin)
 			checkVerbs(t, "Maintained", g.Maintained, tc.wantMaintained)
+			checkVerbs(t, "Pipeline", g.Pipeline, tc.wantPipeline)
+			for _, verb := range PipelineVerbs {
+				if got, want := g.AllowsPipeline(verb), slices.Contains(tc.wantPipeline, verb); got != want {
+					t.Errorf("AllowsPipeline(%s) = %v, want %v", verb, got, want)
+				}
+			}
 			checkAllowsMaintained(t, g, len(tc.wantMaintained) > 0)
 		})
 	}
@@ -176,24 +194,24 @@ func TestReviewerCache(t *testing.T) {
 	if _, err := r.Grants(t.Context(), id); err != nil {
 		t.Fatalf("Grants: %v", err)
 	}
-	if calls != 15 {
-		t.Fatalf("first resolve made %d reviews, want 15", calls)
+	if calls != 17 {
+		t.Fatalf("first resolve made %d reviews, want 17", calls)
 	}
 
 	// Same identity with reordered groups hits the cache.
 	if _, err := r.Grants(t.Context(), auth.Identity{Username: "u", Groups: []string{"a", "b"}}); err != nil {
 		t.Fatalf("Grants: %v", err)
 	}
-	if calls != 15 {
-		t.Errorf("cached resolve made %d extra reviews", calls-15)
+	if calls != 17 {
+		t.Errorf("cached resolve made %d extra reviews", calls-17)
 	}
 
 	// A different identity misses.
 	if _, err := r.Grants(t.Context(), auth.Identity{Username: "v"}); err != nil {
 		t.Fatalf("Grants: %v", err)
 	}
-	if calls != 30 {
-		t.Errorf("distinct identity made %d reviews total, want 30", calls)
+	if calls != 34 {
+		t.Errorf("distinct identity made %d reviews total, want 34", calls)
 	}
 
 	// Expiry re-resolves.
@@ -201,8 +219,8 @@ func TestReviewerCache(t *testing.T) {
 	if _, err := r.Grants(t.Context(), id); err != nil {
 		t.Fatalf("Grants: %v", err)
 	}
-	if calls != 45 {
-		t.Errorf("expired resolve made %d reviews total, want 45", calls)
+	if calls != 51 {
+		t.Errorf("expired resolve made %d reviews total, want 51", calls)
 	}
 }
 

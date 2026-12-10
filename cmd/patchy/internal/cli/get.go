@@ -140,6 +140,9 @@ func runGet(ctx context.Context, opts *Options, f *getFlags, noun string, names 
 		return err
 	}
 	opts.debugf("listing %s in %s (selector %q)", kind.Plural, env.Scope(), selector)
+	if kind.Singular == "finding" {
+		suspendedNote(ctx, opts, env)
+	}
 
 	// The machine-facing formats want the objects themselves. A rendered
 	// table is no use to `| jq`.
@@ -201,6 +204,7 @@ func runGetAll(ctx context.Context, opts *Options, f *getFlags, names []string) 
 		return err
 	}
 	opts.debugf("listing every kind in %s (selector %q)", env.Scope(), selector)
+	suspendedNote(ctx, opts, env)
 
 	if p.Format().Structured() {
 		return getAllObjects(ctx, opts, env, p, selector)

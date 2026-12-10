@@ -6,7 +6,8 @@ Show the full detail of one resource
 
 Show everything known about one resource: state, timeline, what can be done to it, and what
 is wrong with it, as the status page words it. Findings, investigations, remediations,
-backfill requests and integrations have their own view; other kinds print as YAML.
+backfill requests, integrations and the pipeline switch have their own view; other kinds
+print as YAML.
 
 ```
 patchy describe <resource> <name> [flags]
@@ -19,6 +20,7 @@ patchy describe <resource> <name> [flags]
   patchy describe investigation my-finding-inv-1
   patchy describe backfillrequest backfill-x7k2p
   patchy describe integration gh
+  patchy describe pipeline patchy
 ```
 
 ### Options

@@ -47,6 +47,9 @@ type actionFlags struct {
 	repository string
 	// repo is repository, parsed.
 	repo *v1alpha1.FindingRepository
+	// reason is the note a suspension of patchy as a whole carries
+	// (suspend all only).
+	reason string
 }
 
 // newActionCmds builds one command per action verb. They differ only in the
@@ -78,6 +81,12 @@ func newActionCmd(opts *Options, verb string) *cobra.Command {
 		ValidArgsFunction: nounCompletion,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			f.noteSet = cmd.Flags().Changed("note")
+			if isPipelineNoun(verb, args[0]) {
+				return runPipelineAction(cmd.Context(), opts, f, verb, args[1:])
+			}
+			if f.reason != "" {
+				return errUsage(errors.New("--reason applies to suspend all, not to findings"))
+			}
 			return runAction(cmd.Context(), opts, f, verb, args[0], args[1:])
 		},
 	}
@@ -95,6 +104,12 @@ func newActionCmd(opts *Options, verb string) *cobra.Command {
 			"decision's reason; -l is not supported for backfill requests."
 		cmd.Example += "\n  patchy approve backfillrequest backfill-x7k2p\n" +
 			"  patchy approve bfr backfill-x7k2p --note \"scoped to acme/shop, go ahead\""
+	}
+
+	if verb == action.VerbSuspend || verb == action.VerbResume {
+		cmd.Use = verb + " (finding <name...>|all)"
+		cmd.Long += "\n\n" + pipelineHelp[verb]
+		cmd.Example += pipelineExample[verb]
 	}
 
 	if verb == action.VerbRecheck {
@@ -119,6 +134,10 @@ func newActionCmd(opts *Options, verb string) *cobra.Command {
 	if verb == action.VerbRecheck {
 		fl.StringVar(&f.repository, "repository", "",
 			"the finding's repository, as owner/name or an https URL (one finding only)")
+	}
+	if verb == action.VerbSuspend {
+		fl.StringVar(&f.reason, "reason", "",
+			"why patchy is suspended, shown on every page of the status page (suspend all only)")
 	}
 	fl.StringVarP(&f.selector, "selector", "l", "", "act on every finding matching this label selector")
 	fl.BoolVar(&f.dryRun, "dry-run", false, "report what would change without writing")

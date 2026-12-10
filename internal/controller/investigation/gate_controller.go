@@ -26,6 +26,7 @@ import (
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/internal/forge"
+	"github.com/bitwise-media-group/patchy/internal/pause"
 )
 
 // FindingPhaseIndex is the field index over status.phase, registered by the
@@ -72,6 +73,18 @@ type GateReconciler struct {
 	Now func() time.Time
 	// Log receives diagnostics; nil discards.
 	Log *slog.Logger
+
+	// held are the findings waiting for the pipeline to resume.
+	held pause.Held
+}
+
+// gateWork reports whether the gate has anything to do for fnd: an Enhanced
+// finding to admit, or (retrying) a failed investigation a human asked to
+// retry.
+func gateWork(fnd *v1alpha1.Finding) (retrying, gated bool) {
+	retrying = fnd.Status.Phase == v1alpha1.PhaseFailed &&
+		v1alpha1.RetryRequested(fnd) && v1alpha1.RetryTarget(fnd) == v1alpha1.PhaseEnhanced
+	return retrying, retrying || fnd.Status.Phase == v1alpha1.PhaseEnhanced
 }
 
 // Reconcile gates one finding.
@@ -83,16 +96,24 @@ func (r *GateReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	if !fnd.DeletionTimestamp.IsZero() || fnd.Spec.Suspend {
 		return ctrl.Result{}, nil
 	}
-	// A failed investigation a human asked to retry recovers to Enhanced
-	// (edge Failed→Enhanced); the next reconcile runs the normal gate.
-	if fnd.Status.Phase == v1alpha1.PhaseFailed {
-		if v1alpha1.RetryRequested(&fnd) && v1alpha1.RetryTarget(&fnd) == v1alpha1.PhaseEnhanced {
-			return ctrl.Result{}, r.retryRevert(ctx, &fnd)
-		}
+	retrying, gated := gateWork(&fnd)
+	if !gated {
 		return ctrl.Result{}, nil
 	}
-	if fnd.Status.Phase != v1alpha1.PhaseEnhanced {
+	// While the whole pipeline is suspended no finding is admitted; the
+	// resume wakes the ones that waited.
+	pl, err := pause.Get(ctx, r.Client, fnd.Namespace)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if pl.Suspended() {
+		r.held.Hold(req.NamespacedName)
 		return ctrl.Result{}, nil
+	}
+	// A failed investigation a human asked to retry recovers to Enhanced
+	// (edge Failed→Enhanced); the next reconcile runs the normal gate.
+	if retrying {
+		return ctrl.Result{}, r.retryRevert(ctx, &fnd)
 	}
 
 	// Gates 1 and 2 are waiting stages; an expedited finding skips both.
@@ -101,9 +122,9 @@ func (r *GateReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 		if !meta.IsStatusConditionTrue(fnd.Status.Conditions, v1alpha1.ConditionAccumulationComplete) {
 			return ctrl.Result{}, nil // the window condition flip re-queues us
 		}
-		// Gate 2: minimum age.
+		// Gate 2: minimum age, leaving out the time patchy was suspended.
 		if first := fnd.Status.FirstObservedAt; first != nil {
-			if wait := first.Add(r.MinAge).Sub(r.now()); wait > 0 {
+			if wait := r.MinAge - pause.Since(pl, first.Time, r.now()); wait > 0 {
 				return ctrl.Result{RequeueAfter: wait}, nil
 			}
 		}
@@ -555,6 +576,7 @@ func (r *GateReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&v1alpha1.Forge{}, mapForge,
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Watches(&v1alpha1.Repository{}, mapRepo).
+		Watches(&v1alpha1.Pipeline{}, r.held.Resumed(), builder.WithPredicates(pause.Toggled)).
 		WithOptions(controller.Options{MaxConcurrentReconciles: max(1, r.Concurrency)}).
 		Named("investigation-gate").
 		Complete(r)

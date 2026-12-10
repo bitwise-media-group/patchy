@@ -110,8 +110,8 @@ func applyPolicy(t *testing.T, admin client.Client) {
 		}
 		objs = append(objs, u)
 	}
-	if len(objs) != 6 {
-		t.Fatalf("expected the findings, integrations and backfill-request policy+binding pairs in %s, "+
+	if len(objs) != 8 {
+		t.Fatalf("expected the findings, integrations, backfill-request and pipeline policy+binding pairs in %s, "+
 			"decoded %d documents",
 			policyRelPath, len(objs))
 	}

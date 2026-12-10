@@ -82,6 +82,16 @@ anyone with an OTLP backend gets the same numbers the `FindingRollup` objects ca
 `repo` is the only high-cardinality attribute (it grows with the number of repositories). Backends with limits can drop
 it with a metric view.
 
+**Suspension** is exported by the remediation-controller, which records the namespace's `Pipeline` switch:
+
+- `patchy.pipeline.suspended`: 1 while patchy is
+  [suspended as a whole](../concepts/lifecycle.md#suspending-patchy-as-a-whole), else 0.
+- `patchy.pipeline.suspended_seconds`: how long the suspension in force has lasted. Alert on it to catch a suspension
+  left on after an upgrade.
+
+Each suspend and resume is also a Kubernetes Event on the `Pipeline` (reasons `PipelineSuspended` and `PipelineResumed`)
+and a log line from the remediation-controller.
+
 **Agent execution** (`internal/runner`) has three signals:
 
 - `patchy.agent.exec.duration`: a histogram of the wall-clock time of one harness CLI invocation

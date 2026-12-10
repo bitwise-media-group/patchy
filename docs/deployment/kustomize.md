@@ -89,6 +89,10 @@ on `integrations`, one with `spec.via: requested` needs no verb and waits for an
 the creating user, a `maintained` request can only come from the status server, and only a `backfill` holder may set
 `spec.decision`. The status page's scoped maintainer verbs (`approve-maintained`, `expedite-maintained`,
 `backfill-maintained`) appear in no policy: only the status page honours them, so they never authorize a direct write.
+`patchy-pipeline-actions` covers the namespace's `Pipeline` switch that
+[suspends patchy as a whole](../concepts/lifecycle.md#suspending-patchy-as-a-whole): setting `spec.suspend` needs the
+`suspend` verb on `pipelines`, clearing it or deleting a suspended Pipeline needs `resume`, and `spec.suspend.by` and
+`spec.resumed.by` must be the writing user. Only the admin tier of the example role ladder holds those verbs.
 
 !!! warning "Requires Kubernetes 1.30+"
 

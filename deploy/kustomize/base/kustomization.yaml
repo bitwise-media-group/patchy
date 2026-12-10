@@ -17,6 +17,7 @@ resources:
     - crds/patchy.bitwisemedia.uk_forges.yaml
     - crds/patchy.bitwisemedia.uk_integrations.yaml
     - crds/patchy.bitwisemedia.uk_investigations.yaml
+    - crds/patchy.bitwisemedia.uk_pipelines.yaml
     - crds/patchy.bitwisemedia.uk_remediations.yaml
     - crds/patchy.bitwisemedia.uk_repositories.yaml
     - namespace.yaml

@@ -13,11 +13,13 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/internal/forgeerr"
 	"github.com/bitwise-media-group/patchy/internal/ghclient"
+	"github.com/bitwise-media-group/patchy/internal/pause"
 )
 
 // defaultRevalidate paces credential revalidation when spec.interval is
@@ -48,6 +50,9 @@ type IntegrationReconciler struct {
 	// Events records a Warning per kind of object a reset left behind; nil
 	// records none.
 	Events events.EventRecorder
+
+	// held are the Integrations whose provider work waits for a resume.
+	held pause.Held
 }
 
 // Reconcile implements the Integration control loop.
@@ -59,6 +64,14 @@ func (r *IntegrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if !integ.DeletionTimestamp.IsZero() || integ.Spec.Suspend {
 		return ctrl.Result{}, nil
 	}
+	pl, err := pause.Get(ctx, r.Client, integ.Namespace)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	// While the whole pipeline is suspended the credential is still checked
+	// (it reads only the Secret), but nothing calls the provider: no App
+	// lookup, no demo reset, no delivery sweep. The resume wakes it.
+	suspended := pl.Suspended()
 
 	cond := metav1.Condition{
 		Type:               v1alpha1.ConditionReady,
@@ -74,42 +87,21 @@ func (r *IntegrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			slog.String("integration", integ.Name), slog.Any("error", err))
 	}
 	meta.SetStatusCondition(&integ.Status.Conditions, cond)
-	r.userAuthorizationCondition(ctx, &integ, cond.Status == metav1.ConditionTrue)
 	integ.Status.WebhookPath = webhookPath(&integ)
 	integ.Status.ObservedGeneration = integ.Generation
-	// The demo reset runs regardless of the Ready condition (the parts
-	// needing credentials fail into its own retry) and echoes
-	// status.resetAt once it finishes; until then a retried pass keeps the
-	// Findings it needs. It paces itself (status.reset.retryAt), so this
-	// reconciler's own status writes do not rerun it early.
 	var resetAfter time.Duration
-	if req := pendingReset(&integ); req != nil {
-		resetAfter = r.consumeReset(ctx, &integ, req)
-	}
-	if cond.Status == metav1.ConditionTrue {
-		if rep := pendingReplay(&integ); rep != nil {
-			// The replay's redeliveries reuse their original delivery GUIDs;
-			// drop the dedup window first or the receiver discards them all.
-			r.dropDedup()
-			st, scanned := r.sweepDeliveries(ctx, &integ, r.now(), true)
-			if scanned {
-				st.ReplayedAt = &rep.At
-			}
-			integ.Status.Redelivery = st
-		} else if redeliveryEnabled(&integ) {
-			st, _ := r.sweepDeliveries(ctx, &integ, r.now(), false)
-			// The standing sweep must not forget which replay was handled.
-			if prev := integ.Status.Redelivery; prev != nil {
-				st.ReplayedAt = prev.ReplayedAt
-			}
-			integ.Status.Redelivery = st
-		}
+	if !suspended {
+		resetAfter = r.providerWork(ctx, &integ, cond.Status == metav1.ConditionTrue)
 	}
 	if err := r.Status().Update(ctx, &integ); err != nil {
 		if kerrors.IsConflict(err) {
 			return ctrl.Result{Requeue: true}, nil
 		}
 		return ctrl.Result{}, err
+	}
+	if suspended {
+		r.held.Hold(req.NamespacedName)
+		return ctrl.Result{}, nil
 	}
 	interval := integ.Spec.Interval.Duration
 	if interval <= 0 {
@@ -121,10 +113,51 @@ func (r *IntegrationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	return ctrl.Result{RequeueAfter: interval}, nil
 }
 
+// providerWork is the part of a pass that calls the provider: the App's
+// user-authorization check, a pending demo reset, and the delivery sweep (or
+// a requested replay). It returns how soon a retrying reset wants the next
+// pass. credOK reports a valid credential.
+func (r *IntegrationReconciler) providerWork(
+	ctx context.Context, integ *v1alpha1.Integration, credOK bool,
+) time.Duration {
+	r.userAuthorizationCondition(ctx, integ, credOK)
+	// The demo reset runs regardless of the Ready condition (the parts
+	// needing credentials fail into its own retry) and echoes
+	// status.resetAt once it finishes; until then a retried pass keeps the
+	// Findings it needs. It paces itself (status.reset.retryAt), so this
+	// reconciler's own status writes do not rerun it early.
+	var resetAfter time.Duration
+	if req := pendingReset(integ); req != nil {
+		resetAfter = r.consumeReset(ctx, integ, req)
+	}
+	if !credOK {
+		return resetAfter
+	}
+	if rep := pendingReplay(integ); rep != nil {
+		// The replay's redeliveries reuse their original delivery GUIDs;
+		// drop the dedup window first or the receiver discards them all.
+		r.dropDedup()
+		st, scanned := r.sweepDeliveries(ctx, integ, r.now(), true)
+		if scanned {
+			st.ReplayedAt = &rep.At
+		}
+		integ.Status.Redelivery = st
+	} else if redeliveryEnabled(integ) {
+		st, _ := r.sweepDeliveries(ctx, integ, r.now(), false)
+		// The standing sweep must not forget which replay was handled.
+		if prev := integ.Status.Redelivery; prev != nil {
+			st.ReplayedAt = prev.ReplayedAt
+		}
+		integ.Status.Redelivery = st
+	}
+	return resetAfter
+}
+
 // SetupWithManager wires the reconciler.
 func (r *IntegrationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.Integration{}).
+		Watches(&v1alpha1.Pipeline{}, r.held.Resumed(), builder.WithPredicates(pause.Toggled)).
 		Named("integration").
 		Complete(r)
 }

@@ -126,6 +126,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/findings/{name}/actions/{verb}", s.handleAction)
 	mux.HandleFunc("POST /api/admin/{verb}", s.handleAdmin)
 	mux.HandleFunc("GET /api/config", s.handleConfig)
+	mux.HandleFunc("GET /api/pipeline", s.handlePipeline)
+	mux.HandleFunc("POST /api/pipeline/{verb}", s.handlePipelineAction)
 	mux.HandleFunc("POST /api/integrations/{name}/actions/backfill", s.handleBackfill)
 	mux.HandleFunc("GET /api/repositories", s.handleTrackedRepositories)
 	mux.HandleFunc("GET /api/repositories/access", s.handleRepositoryAccess)
@@ -223,7 +225,7 @@ func newUser(v viewer) *User {
 	return &User{
 		Name: v.id.Display(), LoggedIn: v.id.Session, AdminActions: v.grants.Admin,
 		ConfigView: v.grants.Config, IntegrationActions: v.grants.Integration,
-		MaintainedActions: v.grants.Maintained,
+		MaintainedActions: v.grants.Maintained, PipelineActions: v.grants.Pipeline,
 	}
 }
 

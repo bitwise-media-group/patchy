@@ -219,6 +219,7 @@ func serve(ctx context.Context, opts *cli.Options) error {
 		Archive:            archiver,
 		Events:             mgr.GetEventRecorder("investigation-controller"),
 		Log:                log,
+		APIReader:          mgr.GetAPIReader(),
 	}
 	if err := inv.SetupWithManager(mgr); err != nil {
 		return err

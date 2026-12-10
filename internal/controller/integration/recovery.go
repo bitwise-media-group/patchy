@@ -5,6 +5,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -141,7 +142,16 @@ type fetcher struct {
 	integ  *v1alpha1.Integration
 	retry  FetchRetry
 	giveUp func(ctx context.Context, integ *v1alpha1.Integration, repo ghclient.Repo, err *FetchError)
+	// deferred, when it reports true, skips the fetch: the pipeline is
+	// suspended, so patchy does not call the forge. The repository is filed
+	// for a recovery backfill instead (held until the resume), so the alert
+	// is listed then and nothing is lost.
+	deferred func(ctx context.Context, integ *v1alpha1.Integration, repo ghclient.Repo) bool
 }
+
+// errFetchDeferred reports a fetch skipped because the pipeline is
+// suspended; the repository went to recovery.
+var errFetchDeferred = errors.New("alert fetch deferred: patchy is suspended")
 
 // fetchAlert runs get, retrying per the policy, and gives up to recovery
 // when it keeps failing.
@@ -149,6 +159,9 @@ func fetchAlert[T any](
 	ctx context.Context, f *fetcher, repo ghclient.Repo, get func(context.Context) (T, error),
 ) (T, error) {
 	var zero T
+	if f.deferred != nil && f.deferred(ctx, f.integ, repo) {
+		return zero, errFetchDeferred
+	}
 	for attempt := int32(1); ; attempt++ {
 		v, err := get(ctx)
 		if err == nil {

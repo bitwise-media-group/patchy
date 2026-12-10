@@ -20,13 +20,16 @@ import (
 	kevents "k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/internal/agentresult"
 	"github.com/bitwise-media-group/patchy/internal/envelope"
+	"github.com/bitwise-media-group/patchy/internal/heldresult"
 	"github.com/bitwise-media-group/patchy/internal/jobs"
+	"github.com/bitwise-media-group/patchy/internal/pause"
 	"github.com/bitwise-media-group/patchy/internal/priority"
 	"github.com/bitwise-media-group/patchy/internal/runarchive"
 	"github.com/bitwise-media-group/patchy/internal/schedule"
@@ -89,6 +92,12 @@ type InvestigationReconciler struct {
 	calibrationTimeout time.Duration
 	// Log receives diagnostics; nil discards.
 	Log *slog.Logger
+	// APIReader reads the held-result ConfigMaps, which are not cached; nil
+	// uses the client.
+	APIReader client.Reader
+
+	// held are the runs waiting for the pipeline to resume.
+	held pause.Held
 }
 
 // Reconcile handles both the singleton scheduling request and per-object
@@ -103,6 +112,16 @@ func (r *InvestigationReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 // schedule grants free slots to the highest-priority pending
 // investigations. Slot accounting comes from the cluster, never memory.
 func (r *InvestigationReconciler) schedule(ctx context.Context) (ctrl.Result, error) {
+	pl, err := pause.Get(ctx, r.Client, r.Namespace)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if pl.Suspended() {
+		// No grants while the pipeline is suspended: the queue keeps its
+		// order, and the resume wakes the scheduler.
+		return ctrl.Result{}, nil
+	}
+	now := r.now()
 	var list v1alpha1.InvestigationList
 	if err := r.List(ctx, &list, client.InNamespace(r.Namespace)); err != nil {
 		return ctrl.Result{}, err
@@ -123,6 +142,7 @@ func (r *InvestigationReconciler) schedule(ctx context.Context) (ctrl.Result, er
 				Name:      inv.Name,
 				Priority:  priority.Score(sev, "", "", "", priority.DefaultWeights),
 				QueuedAt:  inv.CreationTimestamp.Time,
+				Paused:    pl.PausedBetween(inv.CreationTimestamp.Time, now),
 				Expedited: r.expedited(ctx, inv.Namespace, inv.Spec.FindingRef.Name),
 			})
 		}
@@ -131,7 +151,7 @@ func (r *InvestigationReconciler) schedule(ctx context.Context) (ctrl.Result, er
 	if maxConcurrent <= 0 {
 		maxConcurrent = 3
 	}
-	for _, name := range schedule.Pick(pending, maxConcurrent-running, r.now(), r.Aging) {
+	for _, name := range schedule.Pick(pending, maxConcurrent-running, now, r.Aging) {
 		if err := r.grant(ctx, name); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -182,6 +202,14 @@ func (r *InvestigationReconciler) run(ctx context.Context, req ctrl.Request) (ct
 	switch inv.Status.Phase {
 	case v1alpha1.RunRunning:
 		if inv.Status.JobRef == nil {
+			// A run granted just before the pipeline was suspended waits
+			// for the resume to start its agent.
+			if suspended, err := pause.Suspended(ctx, r.Client, inv.Namespace); err != nil {
+				return ctrl.Result{}, err
+			} else if suspended {
+				r.held.Hold(req.NamespacedName)
+				return ctrl.Result{}, nil
+			}
 			return r.launch(ctx, &inv)
 		}
 		return r.collect(ctx, &inv)
@@ -267,16 +295,16 @@ func jobNamespace(string) string { return "" }
 
 // collect waits for the Job to finish and applies its result.
 func (r *InvestigationReconciler) collect(ctx context.Context, inv *v1alpha1.Investigation) (ctrl.Result, error) {
+	if meta.IsStatusConditionTrue(inv.Status.Conditions, v1alpha1.ConditionResultHeld) {
+		return r.release(ctx, inv)
+	}
 	st, err := r.Runner.Status(ctx, inv.Status.JobRef.Name)
 	if err != nil {
 		if kerrors.IsNotFound(err) {
 			// The Job vanished (TTL, manual delete) without a result.
-			var fnd v1alpha1.Finding
-			key := types.NamespacedName{Namespace: inv.Namespace, Name: inv.Spec.FindingRef.Name}
-			if err := r.Get(ctx, key, &fnd); err != nil {
-				return ctrl.Result{}, client.IgnoreNotFound(err)
-			}
-			return ctrl.Result{}, r.fail(ctx, inv, &fnd, "aborted", "agent job vanished before reporting", nil, nil)
+			return ctrl.Result{}, r.settle(ctx, inv, heldresult.Result{Failure: &heldresult.Failure{
+				Outcome: "aborted", Detail: "agent job vanished before reporting",
+			}})
 		}
 		return ctrl.Result{}, err
 	}
@@ -290,12 +318,9 @@ func (r *InvestigationReconciler) collect(ctx context.Context, inv *v1alpha1.Inv
 		// failing to fetch the artifact). That Job can never report, so the
 		// run fails and the finding re-queues within its attempt budget
 		// instead of backing off on a Job that cannot succeed.
-		var fnd v1alpha1.Finding
-		key := types.NamespacedName{Namespace: inv.Namespace, Name: inv.Spec.FindingRef.Name}
-		if err := r.Get(ctx, key, &fnd); err != nil {
-			return ctrl.Result{}, client.IgnoreNotFound(err)
-		}
-		return ctrl.Result{}, r.fail(ctx, inv, &fnd, agentresult.OutcomePrepareFailed, ns.Detail(), nil, nil)
+		return ctrl.Result{}, r.settle(ctx, inv, heldresult.Result{Failure: &heldresult.Failure{
+			Outcome: agentresult.OutcomePrepareFailed, Detail: ns.Detail(),
+		}})
 	}
 	if err != nil {
 		return ctrl.Result{}, err
@@ -310,7 +335,105 @@ func (r *InvestigationReconciler) collect(ctx context.Context, inv *v1alpha1.Inv
 	if retryAfter > 0 {
 		return ctrl.Result{RequeueAfter: retryAfter}, nil
 	}
-	return ctrl.Result{}, r.apply(ctx, inv, out.Events, rec)
+	return ctrl.Result{}, r.settle(ctx, inv, heldresult.Result{Events: out.Events, Record: rec})
+}
+
+// settle applies a collected run's result, or, while the pipeline is
+// suspended, keeps it for the resume: the run's work is collected and
+// archived, but the finding does not move. A result too large to keep is
+// applied at once rather than lost.
+func (r *InvestigationReconciler) settle(
+	ctx context.Context, inv *v1alpha1.Investigation, res heldresult.Result,
+) error {
+	suspended, err := pause.Suspended(ctx, r.Client, inv.Namespace)
+	if err != nil {
+		return err
+	}
+	if suspended {
+		kept, err := heldresult.Put(ctx, r.Client, inv, invGVK, transcriptLabels(inv), res)
+		if err != nil {
+			return err
+		}
+		if kept {
+			r.held.Hold(client.ObjectKeyFromObject(inv))
+			return r.markHeld(ctx, inv)
+		}
+		r.log().LogAttrs(ctx, slog.LevelWarn, "investigation result too large to hold; applying it while suspended",
+			slog.String("investigation", inv.Name))
+	}
+	return r.applyResult(ctx, inv, res)
+}
+
+// release applies a result held while the pipeline was suspended, once it
+// has resumed.
+func (r *InvestigationReconciler) release(ctx context.Context, inv *v1alpha1.Investigation) (ctrl.Result, error) {
+	if suspended, err := pause.Suspended(ctx, r.Client, inv.Namespace); err != nil {
+		return ctrl.Result{}, err
+	} else if suspended {
+		r.held.Hold(client.ObjectKeyFromObject(inv))
+		return ctrl.Result{}, nil
+	}
+	res, err := heldresult.Get(ctx, r.reader(), inv.Namespace, inv.Name)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if res == nil {
+		res = &heldresult.Result{Failure: &heldresult.Failure{
+			Outcome: "aborted", Detail: "the result held while patchy was suspended is gone",
+		}}
+	}
+	r.log().LogAttrs(ctx, slog.LevelInfo, "applying an investigation result held while suspended",
+		slog.String("investigation", inv.Name))
+	return ctrl.Result{}, r.applyResult(ctx, inv, *res)
+}
+
+// applyResult routes a collected result: a run that never reported fails,
+// anything else goes through apply.
+func (r *InvestigationReconciler) applyResult(
+	ctx context.Context, inv *v1alpha1.Investigation, res heldresult.Result,
+) error {
+	if f := res.Failure; f != nil {
+		var fnd v1alpha1.Finding
+		key := types.NamespacedName{Namespace: inv.Namespace, Name: inv.Spec.FindingRef.Name}
+		if err := r.Get(ctx, key, &fnd); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		return r.fail(ctx, inv, &fnd, f.Outcome, f.Detail, nil, res.Record)
+	}
+	return r.apply(ctx, inv, res.Events, res.Record)
+}
+
+// markHeld sets the ResultHeld condition on a run whose result waits for
+// the resume.
+func (r *InvestigationReconciler) markHeld(ctx context.Context, inv *v1alpha1.Investigation) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var cur v1alpha1.Investigation
+		if err := r.Get(ctx, client.ObjectKeyFromObject(inv), &cur); err != nil {
+			return client.IgnoreNotFound(err)
+		}
+		if !meta.SetStatusCondition(&cur.Status.Conditions, heldCondition(cur.Generation)) {
+			return nil
+		}
+		return r.Status().Update(ctx, &cur)
+	})
+}
+
+// heldCondition is the ResultHeld condition of a run waiting for the resume.
+func heldCondition(generation int64) metav1.Condition {
+	return metav1.Condition{
+		Type: v1alpha1.ConditionResultHeld, Status: metav1.ConditionTrue,
+		Reason:             v1alpha1.ReasonPipelineSuspended,
+		Message:            "the run finished while patchy was suspended; its result is applied on resume",
+		ObservedGeneration: generation,
+	}
+}
+
+// reader is where held results are read from.
+func (r *InvestigationReconciler) reader() client.Reader {
+	if r.APIReader != nil {
+		return r.APIReader
+	}
+	return r.Client
 }
 
 // collector is the transcript and archive policy for collected runs.
@@ -683,7 +806,21 @@ func (r *InvestigationReconciler) stampChild(
 			Message:            result.Detail,
 			ObservedGeneration: cur.Generation,
 		})
+		releaseHeld(&cur.Status.Conditions, cur.Generation)
 		return r.Status().Update(ctx, &cur)
+	})
+}
+
+// releaseHeld marks a held result as applied, in the same write that
+// settles the run, so a run is never left both settled and held.
+func releaseHeld(conds *[]metav1.Condition, generation int64) {
+	if meta.FindStatusCondition(*conds, v1alpha1.ConditionResultHeld) == nil {
+		return
+	}
+	meta.SetStatusCondition(conds, metav1.Condition{
+		Type: v1alpha1.ConditionResultHeld, Status: metav1.ConditionFalse,
+		Reason: v1alpha1.ReasonPipelineResumed, Message: "applied after patchy resumed",
+		ObservedGeneration: generation,
 	})
 }
 
@@ -741,6 +878,8 @@ func (r *InvestigationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Watches(&v1alpha1.Investigation{}, mapSelf).
 		Watches(&batchv1.Job{}, mapJob).
+		Watches(&v1alpha1.Pipeline{}, r.held.Resumed(), builder.WithPredicates(pause.Toggled)).
+		Watches(&v1alpha1.Pipeline{}, pause.EnqueueOne(schedulerRequest), builder.WithPredicates(pause.Toggled)).
 		Named("investigation").
 		Complete(r)
 }
@@ -762,4 +901,11 @@ func (r *InvestigationReconciler) now() time.Time {
 		return time.Now()
 	}
 	return r.Now()
+}
+
+func (r *InvestigationReconciler) log() *slog.Logger {
+	if r.Log == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return r.Log
 }

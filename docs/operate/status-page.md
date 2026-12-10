@@ -29,6 +29,10 @@ The bar across every view holds, left to right:
 
 On narrow screens all of it folds into one menu button.
 
+While patchy is [suspended as a whole](../concepts/lifecycle.md#suspending-patchy-as-a-whole), every view opens with an
+amber banner under the bar. It says who suspended patchy, when and why, and that new alerts are still recorded while
+nothing moves. For users who may resume, it links to the switch on the configuration view.
+
 ## Views
 
 The screenshots below show the [canned dev data](../deployment/dev-fake.md#canned-status-page-data). Every finding in
@@ -209,8 +213,17 @@ namespace's configured Integrations, Forges, and derived context enhancers, with
   that failed or skipped repositories, a demo reset that left objects behind (see
   [Forge errors](forge-errors.md#outside-a-finding)). Each note also feeds the health summary.
 
+Under the summary, a card shows whether patchy is running or suspended. With the `suspend` verb on `pipelines` it has a
+**Suspend patchy** button and a reason field, and the reason is shown on every page. With `resume` it has **Resume
+patchy**. Both confirm on a second click. While suspended, the card lists what is still happening (deliveries are
+recorded, running agents finish), what waits, and what the resume does. See
+[Suspending patchy as a whole](../concepts/lifecycle.md#suspending-patchy-as-a-whole).
+
+![The suspended banner and the switch](../assets/images/status-suspended.jpg#only-dark)
+![The suspended banner and the switch](../assets/images/status-suspended-light.jpg#only-light)
+
 The nav link appears only for users granted `get` on `integrations`. The page is read-only apart from the backfill
-trigger. You manage the resources themselves in the cluster.
+trigger and the suspend switch. You manage the resources themselves in the cluster.
 
 ## Agent conversations
 
@@ -284,6 +297,10 @@ repository. Left empty, the context enhancers run again, which finds a repositor
 since. Filled in (`owner/name`, or the repository's https URL), that repository is used, and the finding goes on to be
 investigated in it. See [Recheck](../concepts/lifecycle.md#recheck).
 
+One action works on the namespace as a whole: **Suspend patchy** and **Resume patchy** on the configuration view write
+the `Pipeline` switch's `spec.suspend` (who, when, the reason) and `spec.resumed`. The server creates the `Pipeline` the
+first time someone suspends.
+
 One action works on Integrations instead of findings. It is the backfill, from the configuration view or for one
 repository from the [repositories view](#my-repositories):
 
@@ -329,9 +346,11 @@ Access has two tiers:
    gate: native `get` on `integrations`. Running a backfill at once, and deciding other people's requests, has its own
    verb (`backfill` on `integrations.patchy.bitwisemedia.uk`, beside `replay` and `reset`). Three scoped verbs,
    `approve-maintained`, `expedite-maintained` (on findings) and `backfill-maintained` (on integrations), grant the same
-   buttons only on repositories the user maintains on GitHub, after Connect GitHub. Agent conversations are finding
-   content, so they use the same `get findings` gate. The change-notification stream (`/events`) carries no content,
-   only the fact that something changed. It still needs any one of the read grants:
+   buttons only on repositories the user maintains on GitHub, after Connect GitHub. Suspending and resuming patchy as a
+   whole needs `suspend` / `resume` on `pipelines.patchy.bitwisemedia.uk`, a separate grant from the same verbs on
+   findings, which only the admin tier holds. The banner shows to anyone who can open a view. Agent conversations are
+   finding content, so they use the same `get findings` gate. The change-notification stream (`/events`) carries no
+   content, only the fact that something changed. It still needs any one of the read grants:
 
 ```yaml
 rules:

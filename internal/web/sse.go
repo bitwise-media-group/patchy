@@ -19,6 +19,8 @@ const (
 	eventFindingsChanged = "findings-changed"
 	// eventConfigChanged: the Forge/Integration configuration changed.
 	eventConfigChanged = "config-changed"
+	// eventPipelineChanged: patchy was suspended or resumed (the banner).
+	eventPipelineChanged = "pipeline-changed"
 )
 
 // broker fans a notification out to every connected SSE client. Sends are

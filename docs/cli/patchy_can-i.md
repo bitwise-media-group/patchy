@@ -9,12 +9,14 @@ Show what you may do in this namespace.
 Each action is a custom RBAC verb, granted on its own. Holding 'approve' says
 nothing about 'suspend'. The per-finding verbs (approve, retry, recheck,
 expedite, suspend, resume) apply to findings. The integration-scoped verbs
-(backfill, replay, reset) apply to integrations. With no argument this prints
-every verb and your answer for each, which is the fastest way to see why
-something was refused.
+(backfill, replay, reset) apply to integrations. Suspending and resuming patchy
+as a whole (suspend all, resume all) is a separate grant of the same two verbs
+on pipelines: ask with `can-i suspend all`. With no argument this prints every
+verb and your answer for each, which is the fastest way to see why something
+was refused.
 
 ```
-patchy can-i [verb] [flags]
+patchy can-i [verb] [all] [flags]
 ```
 
 ### Examples
@@ -23,6 +25,7 @@ patchy can-i [verb] [flags]
   patchy can-i
   patchy can-i approve
   patchy can-i backfill
+  patchy can-i suspend all
   patchy can-i approve -n patchy
 ```
 

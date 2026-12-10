@@ -65,6 +65,13 @@
 #                          action. ONLY the status page honours them: the
 #                          CLI and the admission policy do not, so a direct
 #                          API write still needs the base verb.
+#   * suspending patchy:  the CUSTOM verbs suspend / resume on
+#                          pipelines.patchy.bitwisemedia.uk stop and restart
+#                          the whole pipeline in the namespace (the status
+#                          page's configuration view, `patchy suspend all`).
+#                          They are a separate grant from suspend / resume on
+#                          findings. From the CLI they also need native
+#                          get, create and update on pipelines.
 #   * the user menu's demo tooling: the CUSTOM verbs replay / reset on
 #                          integrations.patchy.bitwisemedia.uk. replay asks
 #                          the integration-controller to redeliver the
@@ -106,7 +113,7 @@ metadata:
         app.kubernetes.io/part-of: patchy
 rules:
     - apiGroups: [patchy.bitwisemedia.uk]
-      resources: [findings, findingrollups]
+      resources: [findings, findingrollups, pipelines]
       verbs: [get, list]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [backfillrequests]
@@ -121,7 +128,7 @@ metadata:
         app.kubernetes.io/part-of: patchy
 rules:
     - apiGroups: [patchy.bitwisemedia.uk]
-      resources: [findings, findingrollups]
+      resources: [findings, findingrollups, pipelines]
       verbs: [get, list]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
@@ -142,7 +149,7 @@ metadata:
         app.kubernetes.io/part-of: patchy
 rules:
     - apiGroups: [patchy.bitwisemedia.uk]
-      resources: [findings, findingrollups]
+      resources: [findings, findingrollups, pipelines]
       verbs: [get, list]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
@@ -153,7 +160,8 @@ rules:
       verbs: [create, get, list]
 ---
 # Operator + the configuration view, backfill (running and deciding
-# requests), and the user menu's demo tooling: replay the webhook delivery
+# requests), suspending and resuming patchy as a whole, and the user menu's
+# demo tooling: replay the webhook delivery
 # log, reset (delete) all pipeline state. Grant replay/reset sparingly, in
 # demo/dev environments.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -164,7 +172,7 @@ metadata:
         app.kubernetes.io/part-of: patchy
 rules:
     - apiGroups: [patchy.bitwisemedia.uk]
-      resources: [findings, findingrollups]
+      resources: [findings, findingrollups, pipelines]
       verbs: [get, list]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]
@@ -182,6 +190,13 @@ rules:
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [backfillrequests]
       verbs: [create, get, list, watch, update]
+    # Suspend and resume patchy as a whole (the status page's configuration
+    # view, `patchy suspend all`, `patchy resume all`). create makes the
+    # Pipeline on the first suspend and update writes the switch; the
+    # admission policy checks the suspend and resume verbs for every write.
+    - apiGroups: [patchy.bitwisemedia.uk]
+      resources: [pipelines]
+      verbs: [get, list, create, update, suspend, resume]
 ---
 # A repository maintainer: viewer, plus backfill, approve and expedite on
 # the repositories they maintain on GitHub. The scoped verbs act only after
@@ -196,7 +211,7 @@ metadata:
         app.kubernetes.io/part-of: patchy
 rules:
     - apiGroups: [patchy.bitwisemedia.uk]
-      resources: [findings, findingrollups]
+      resources: [findings, findingrollups, pipelines]
       verbs: [get]
     - apiGroups: [patchy.bitwisemedia.uk]
       resources: [findings]

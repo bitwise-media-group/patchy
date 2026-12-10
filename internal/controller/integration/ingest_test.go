@@ -306,13 +306,13 @@ func TestAccumulationConditionFlips(t *testing.T) {
 
 	r := &FindingReconciler{Client: c, Namespace: "patchy", Now: func() time.Time { return testClock }}
 	// Window still open: requeue for the remainder, condition not set.
-	wait, err := r.closeAccumulation(t.Context(), get(t, c, name))
+	wait, err := r.closeAccumulation(t.Context(), get(t, c, name), nil)
 	if err != nil || wait != time.Hour {
 		t.Fatalf("closeAccumulation = (%v, %v), want (1h, nil)", wait, err)
 	}
 	// Window elapsed.
 	r.Now = func() time.Time { return testClock.Add(2 * time.Hour) }
-	if _, err := r.closeAccumulation(t.Context(), get(t, c, name)); err != nil {
+	if _, err := r.closeAccumulation(t.Context(), get(t, c, name), nil); err != nil {
 		t.Fatalf("closeAccumulation elapsed: %v", err)
 	}
 	f := get(t, c, name)

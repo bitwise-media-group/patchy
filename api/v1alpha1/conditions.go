@@ -51,6 +51,13 @@ const (
 	// ConditionUnitsCreated marks an Evaluation whose child EvaluationUnits
 	// all exist.
 	ConditionUnitsCreated = "UnitsCreated"
+	// ConditionSuspended reports, on the Pipeline, whether patchy is
+	// suspended as a whole (reasons: Suspended, Resumed).
+	ConditionSuspended = "Suspended"
+	// ConditionResultHeld marks an Investigation or Remediation whose
+	// finished run was collected while the pipeline was suspended. Its
+	// verdict is kept and applied on resume (reason: PipelineSuspended).
+	ConditionResultHeld = "ResultHeld"
 
 	// Per-scope rollup markers. A scope's finalizer is removed only when its
 	// condition is True and deletion is underway. The remaining finalizers
@@ -76,6 +83,13 @@ const (
 	// at Opened rather than advancing it without a repository. Bounded by the
 	// accumulation window; past that the finding advances regardless.
 	ReasonRepositoryUnresolved = "RepositoryUnresolved"
+	// ReasonPipelineSuspended: the step waits because the namespace's
+	// Pipeline is suspended. It is also the Pipeline's Suspended reason and
+	// the reason of the Event recorded when it is suspended.
+	ReasonPipelineSuspended = "PipelineSuspended"
+	// ReasonPipelineResumed: the Pipeline's suspension was lifted (its
+	// Suspended reason when False, and the Event recorded on resume).
+	ReasonPipelineResumed = "PipelineResumed"
 	// ReasonArchived: every object of the run is in the archive.
 	ReasonArchived = "Archived"
 	// ReasonArchiveFailed: the archive could not be written within the

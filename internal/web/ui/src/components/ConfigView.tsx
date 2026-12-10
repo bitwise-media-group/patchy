@@ -12,11 +12,20 @@
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import type { ConfigDataset, EnhancerConfig, ForgeConfig, IntegrationConfig, Problem } from "../types";
+import type {
+  ConfigDataset,
+  EnhancerConfig,
+  ForgeConfig,
+  IntegrationConfig,
+  PipelineState,
+  PipelineVerb,
+  Problem,
+} from "../types";
 import { formatAgo, formatCount, formatDate, requesterName } from "../format";
 import { hrefForConfig, type ConfigSection } from "../router";
 import { Icon } from "./icons";
 import { BackfillButton } from "./BackfillButton";
+import { PipelineControl } from "./PipelineControl";
 import { Problems } from "./Problems";
 
 // ---- vocabulary -------------------------------------------------------------
@@ -720,10 +729,17 @@ function Empty({ children }: { children: ComponentChildren }) {
   );
 }
 
+// readOnlyExcept names the writes the caller may make from this page.
+function readOnlyExcept(backfill: boolean, pipeline: boolean): string {
+  const writes = [pipeline ? "suspending and resuming patchy" : "", backfill ? "backfill" : ""].filter(Boolean);
+  return writes.length ? ` apart from ${writes.join(" and ")}` : "";
+}
+
 const SECTION_ANCHORS: Record<ConfigSection, string> = {
   integrations: "config-integrations",
   enhancers: "config-enhancers",
   forges: "config-forges",
+  pipeline: "config-pipeline",
 };
 
 export function ConfigView({
@@ -732,6 +748,10 @@ export function ConfigView({
   canBackfill,
   backfillBusy,
   onBackfill,
+  pipeline,
+  pipelineActions,
+  pipelineBusy,
+  onPipeline,
 }: {
   config: ConfigDataset | null;
   section: ConfigSection;
@@ -740,6 +760,12 @@ export function ConfigView({
   // The integration a backfill request is in flight for, or null.
   backfillBusy: string | null;
   onBackfill: (integration: string, repos: string[]) => void;
+  // The switch that suspends and resumes patchy as a whole, the caller's
+  // verbs on it, and whether a change is in flight.
+  pipeline: PipelineState | null;
+  pipelineActions: PipelineVerb[];
+  pipelineBusy: boolean;
+  onPipeline: (verb: PipelineVerb, reason: string) => void;
 }) {
   // Deep links (#/config/forges) land on their section once it renders.
   const loaded = config !== null;
@@ -766,10 +792,11 @@ export function ConfigView({
               </>
             ) : null}
             . These resources are managed in the cluster, so this page is read-only
-            {canBackfill ? " apart from backfill" : ""}.
+            {readOnlyExcept(canBackfill, pipelineActions.length > 0)}.
           </p>
         </header>
         <Overview config={config} />
+        <PipelineControl state={pipeline} actions={pipelineActions} busy={pipelineBusy} onAct={onPipeline} />
       </div>
 
       <Section

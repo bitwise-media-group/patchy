@@ -15,6 +15,7 @@ import (
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/internal/ghas"
 	"github.com/bitwise-media-group/patchy/internal/ghclient"
+	"github.com/bitwise-media-group/patchy/internal/pause"
 	"github.com/bitwise-media-group/patchy/internal/scc"
 	"github.com/bitwise-media-group/patchy/internal/webhook"
 	"github.com/bitwise-media-group/patchy/internal/wiz"
@@ -175,7 +176,16 @@ func (r *Receiver) handleScanner(ctx context.Context, e webhook.Event) error {
 		}
 		return err
 	}
-	return r.ingestAll(ctx, integ, ghas.New(&alertGetter{creds: r.Creds, fetch: r.fetcher(integ)}), e)
+	return quietDeferred(r.ingestAll(ctx, integ, ghas.New(&alertGetter{creds: r.Creds, fetch: r.fetcher(integ)}), e))
+}
+
+// quietDeferred drops the error of a delivery whose fetch was deferred to
+// recovery: nothing failed, and the webhook server would log it as one.
+func quietDeferred(err error) error {
+	if errors.Is(err, errFetchDeferred) {
+		return nil
+	}
+	return err
 }
 
 // handleSecretScanner routes a secret-scanning delivery through the
@@ -190,7 +200,8 @@ func (r *Receiver) handleSecretScanner(ctx context.Context, e webhook.Event) err
 		}
 		return err
 	}
-	return r.ingestAll(ctx, integ, ghas.NewSecrets(&secretAlertGetter{creds: r.Creds, fetch: r.fetcher(integ)}), e)
+	return quietDeferred(r.ingestAll(ctx, integ,
+		ghas.NewSecrets(&secretAlertGetter{creds: r.Creds, fetch: r.fetcher(integ)}), e))
 }
 
 // handleSCC routes a Security Command Center notification through the SCC
@@ -274,7 +285,22 @@ func alertLabel(f source.Finding) string {
 // fetcher builds the fetch retry and recovery for one Integration's
 // delivery.
 func (r *Receiver) fetcher(integ *v1alpha1.Integration) *fetcher {
-	return &fetcher{integ: integ, retry: r.FetchRetry, giveUp: r.giveUpFetch}
+	return &fetcher{integ: integ, retry: r.FetchRetry, giveUp: r.giveUpFetch, deferred: r.deferFetch}
+}
+
+// deferFetch reports whether the pipeline is suspended and, if so, files the
+// repository for a recovery backfill instead of fetching its alert. A failed
+// read of the switch fetches as usual.
+func (r *Receiver) deferFetch(ctx context.Context, integ *v1alpha1.Integration, repo ghclient.Repo) bool {
+	if suspended, err := pause.Suspended(ctx, r.Reader, integ.Namespace); err != nil || !suspended {
+		return false
+	}
+	r.log().LogAttrs(ctx, slog.LevelInfo, "patchy is suspended; filing a delivered alert for a recovery backfill",
+		slog.String("integration", integ.Name), slog.String("repository", repo.String()))
+	if r.Recovery != nil {
+		r.Recovery.Add(integ.Name, repo)
+	}
+	return true
 }
 
 // alertGetter adapts Integration credentials to the ghas.AlertGetter

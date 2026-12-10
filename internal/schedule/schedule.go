@@ -22,6 +22,10 @@ type Candidate struct {
 	Priority int32
 	// QueuedAt orders equal priorities first-in-first-out and drives aging.
 	QueuedAt time.Time
+	// Paused is how long the pipeline was suspended since QueuedAt. Aging
+	// leaves it out, so a suspension does not lift every waiting candidate
+	// at once.
+	Paused time.Duration
 	// Expedited candidates rank ahead of every non-expedited one regardless
 	// of priority or aging (a human asked for the front of the queue);
 	// expedited candidates order among themselves as usual.
@@ -43,7 +47,7 @@ func (p AgingPolicy) effective(c Candidate, now time.Time) int32 {
 	if p.Interval <= 0 || p.Cap <= 0 {
 		return c.Priority
 	}
-	boost := min(int32(now.Sub(c.QueuedAt)/p.Interval), p.Cap)
+	boost := min(int32((now.Sub(c.QueuedAt)-c.Paused)/p.Interval), p.Cap)
 	return c.Priority + max(boost, 0)
 }
 

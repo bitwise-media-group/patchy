@@ -71,6 +71,11 @@ func (s *Server) StartWatch(ctx context.Context, c cache.Cache) error {
 		return err
 	}
 	go s.debounceLoop(ctx, config, eventConfigChanged)
+	pipeline := make(chan struct{}, 1)
+	if err := watch(pipeline, &v1alpha1.Pipeline{}); err != nil {
+		return err
+	}
+	go s.debounceLoop(ctx, pipeline, eventPipelineChanged)
 	s.debounceLoop(ctx, findings, eventFindingsChanged)
 	return nil
 }

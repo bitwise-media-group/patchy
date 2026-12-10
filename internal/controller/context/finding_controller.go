@@ -24,6 +24,7 @@ import (
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/internal/enhancers"
+	"github.com/bitwise-media-group/patchy/internal/pause"
 	"github.com/bitwise-media-group/patchy/pkg/enhance"
 	"github.com/bitwise-media-group/patchy/pkg/source"
 )
@@ -61,6 +62,9 @@ type FindingReconciler struct {
 	Now func() time.Time
 	// Log receives diagnostics; nil discards.
 	Log *slog.Logger
+
+	// held are the findings waiting for the pipeline to resume.
+	held pause.Held
 }
 
 // Reconcile enhances one Finding.
@@ -70,6 +74,14 @@ func (r *FindingReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	if !fnd.DeletionTimestamp.IsZero() || fnd.Spec.Suspend {
+		return ctrl.Result{}, nil
+	}
+	// While the whole pipeline is suspended no enhancer is called and no
+	// finding advances; the resume wakes it.
+	if suspended, err := pause.Suspended(ctx, r.Client, fnd.Namespace); err != nil {
+		return ctrl.Result{}, err
+	} else if suspended {
+		r.held.Hold(req.NamespacedName)
 		return ctrl.Result{}, nil
 	}
 	if recheckDue(&fnd) {
@@ -446,6 +458,7 @@ func awaitingEnhancement() predicate.Predicate {
 func (r *FindingReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.Finding{}, builder.WithPredicates(awaitingEnhancement())).
+		Watches(&v1alpha1.Pipeline{}, r.held.Resumed(), builder.WithPredicates(pause.Toggled)).
 		WithOptions(controller.Options{MaxConcurrentReconciles: max(1, r.Concurrency)}).
 		Named("finding-enhance").
 		Complete(r)

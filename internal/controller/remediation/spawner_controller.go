@@ -16,11 +16,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1alpha1 "github.com/bitwise-media-group/patchy/api/v1alpha1"
 	"github.com/bitwise-media-group/patchy/internal/harness"
 	"github.com/bitwise-media-group/patchy/internal/model"
+	"github.com/bitwise-media-group/patchy/internal/pause"
 	"github.com/bitwise-media-group/patchy/internal/priority"
 )
 
@@ -57,6 +59,9 @@ type SpawnerReconciler struct {
 	Now func() time.Time
 	// Log receives diagnostics; nil discards.
 	Log *slog.Logger
+
+	// held are the findings waiting for the pipeline to resume.
+	held pause.Held
 }
 
 // Automated-budget defaults, mirroring the agent-runner's own
@@ -143,17 +148,18 @@ func (r *SpawnerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		return ctrl.Result{}, nil
 	}
 
+	var act func() error
 	switch fnd.Status.Phase {
 	case v1alpha1.PhaseAwaitingApproval:
 		if fnd.Spec.Approval == nil {
 			return ctrl.Result{}, nil
 		}
-		return ctrl.Result{}, r.admit(ctx, &fnd, false)
+		act = func() error { return r.admit(ctx, &fnd, false) }
 	case v1alpha1.PhaseHandedOff:
 		if !revivable(&fnd) {
 			return ctrl.Result{}, nil
 		}
-		return ctrl.Result{}, r.admit(ctx, &fnd, true)
+		act = func() error { return r.admit(ctx, &fnd, true) }
 	case v1alpha1.PhaseFailed:
 		// A failed remediation (or a PR closed unmerged) a human asked to
 		// retry recovers to Queued (edge Failed→Queued); the Queued
@@ -162,12 +168,21 @@ func (r *SpawnerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 			fnd.Spec.Repository == nil || fnd.Status.Investigation == nil {
 			return ctrl.Result{}, nil
 		}
-		return ctrl.Result{}, r.retryAdmit(ctx, &fnd)
+		act = func() error { return r.retryAdmit(ctx, &fnd) }
 	case v1alpha1.PhaseQueued:
-		return ctrl.Result{}, r.spawn(ctx, &fnd)
+		act = func() error { return r.spawn(ctx, &fnd) }
 	default:
 		return ctrl.Result{}, nil
 	}
+	// While the whole pipeline is suspended nothing is admitted or spawned:
+	// an approval is recorded on the finding and takes effect on resume.
+	if suspended, err := pause.Suspended(ctx, r.Client, fnd.Namespace); err != nil {
+		return ctrl.Result{}, err
+	} else if suspended {
+		r.held.Hold(req.NamespacedName)
+		return ctrl.Result{}, nil
+	}
+	return ctrl.Result{}, act()
 }
 
 // revivable reports whether a handed-off finding carries an approval newer
@@ -352,6 +367,7 @@ func approvedBy(fnd *v1alpha1.Finding) string {
 func (r *SpawnerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.Finding{}).
+		Watches(&v1alpha1.Pipeline{}, r.held.Resumed(), builder.WithPredicates(pause.Toggled)).
 		Named("remediation-spawner").
 		Complete(r)
 }

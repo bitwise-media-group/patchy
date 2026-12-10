@@ -12,7 +12,8 @@
 // saves a JPEG (<name>.jpg dark, <name>-light.jpg light). Two sets, under
 // --out:
 //
-//   status-{findings,finding-detail,metrics}  the docs' standing screenshots
+//   status-{findings,finding-detail,metrics,suspended}
+//                                             the docs' standing screenshots
 //   whats-new/<version>/<name>                the current What's new page's,
 //                                             as its front matter declares
 //
@@ -68,6 +69,8 @@ const STANDING: Shot[] = [
   // The mock finding held in AwaitingApproval, so the action bar shows.
   { name: "status-finding-detail", hash: "#/finding/gh-cs-dotty-88af02", dir: values.out! },
   { name: "status-metrics", hash: "#/metrics", dir: values.out! },
+  // The demo starts suspended on a route carrying ?suspended.
+  { name: "status-suspended", hash: "#/config?suspended", dir: values.out! },
 ];
 
 // whatsNewShots reads the current What's new page's front matter: its

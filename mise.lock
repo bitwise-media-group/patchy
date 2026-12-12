@@ -125,7 +125,7 @@ checksum = "sha256:d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1
 url = "https://dl.google.com/go/go1.27.5.windows-amd64.zip"
 
 [[tools."go:golang.org/x/perf/cmd/benchstat"]]
-version = "0.0.0-20260709024250-82a0b07e230d"
+version = "0.0.0-20261209194708-331cfee220ce"
 backend = "go:golang.org/x/perf/cmd/benchstat"
 
 [[tools."go:golang.org/x/vuln/cmd/govulncheck"]]

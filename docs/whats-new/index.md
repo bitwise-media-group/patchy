@@ -1,6 +1,6 @@
 ---
-version: 0.16.3 # x-release-please-version
-title: "What's new in Patchy 0.16.3" # x-release-please-version
+version: 0.16.4 # x-release-please-version
+title: "What's new in Patchy 0.16.4" # x-release-please-version
 screenshots:
   - name: suspended
     hash: "#/config?suspended"

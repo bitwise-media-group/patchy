@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.16.4](https://github.com/bitwise-media-group/patchy/compare/v0.16.3...v0.16.4) (2026-12-12)
+
+
+### Features
+
+* suspend and resume patchy as a whole ([ac13e62](https://github.com/bitwise-media-group/patchy/commit/ac13e627a0e62e1dbd5cf9233a063682de22309d)), closes [#779](https://github.com/bitwise-media-group/patchy/issues/779)
+
+
+### Bug Fixes
+
+* **deps:** bump go to 1.27.5 and golang.org/x/net to v0.64.0 ([93fc6b4](https://github.com/bitwise-media-group/patchy/commit/93fc6b4ed3935fa69871280050b292bb77dbae60))
+* **deps:** update aws-sdk-go-v2 monorepo ([#815](https://github.com/bitwise-media-group/patchy/issues/815)) ([7d0fd18](https://github.com/bitwise-media-group/patchy/commit/7d0fd1836add62b417b0b5356ec3a10830133d77))
+* **deps:** update bitwise-media-group/github-workflows action to v8.5.1 ([#807](https://github.com/bitwise-media-group/patchy/issues/807)) ([bf2b84a](https://github.com/bitwise-media-group/patchy/commit/bf2b84acc1d7a0bbc1f1616693ae49ab54977655))
+* **deps:** update dependency jdx/mise to v2026.12.1 ([#792](https://github.com/bitwise-media-group/patchy/issues/792)) ([bd844fb](https://github.com/bitwise-media-group/patchy/commit/bd844fb791ea3e0ccfd6ba8ea65d0df45a0873a8))
+* **deps:** update dependency jdx/mise to v2026.12.2 ([#795](https://github.com/bitwise-media-group/patchy/issues/795)) ([3ace391](https://github.com/bitwise-media-group/patchy/commit/3ace3910ea6a7d70ed3e298865c9de46d69e844c))
+* **deps:** update dependency jdx/mise to v2026.12.3 ([#802](https://github.com/bitwise-media-group/patchy/issues/802)) ([1f2152f](https://github.com/bitwise-media-group/patchy/commit/1f2152f1e8549e180f2b5cb174f3adfa661c6738))
+* **deps:** update dependency jdx/mise to v2026.12.4 ([#808](https://github.com/bitwise-media-group/patchy/issues/808)) ([7588e00](https://github.com/bitwise-media-group/patchy/commit/7588e00c9ec84e07eda8841d4d87eac1c43551f7))
+* **deps:** update dependency jdx/mise to v2026.12.5 ([#811](https://github.com/bitwise-media-group/patchy/issues/811)) ([204abc5](https://github.com/bitwise-media-group/patchy/commit/204abc58afbc740503e64009f29dc4da2ea5b471))
+* **deps:** update dependency jdx/mise to v2026.12.6 ([#822](https://github.com/bitwise-media-group/patchy/issues/822)) ([3bf61f0](https://github.com/bitwise-media-group/patchy/commit/3bf61f05404f1494f77fadac86ec77d26922036f))
+* **deps:** update jdx/mise-action action to v5.5.0 ([#785](https://github.com/bitwise-media-group/patchy/issues/785)) ([e3b9118](https://github.com/bitwise-media-group/patchy/commit/e3b9118ac6a608f0294850ed76543fd47ba6abfe))
+* **deps:** update jdx/mise-action action to v5.6.0 ([#817](https://github.com/bitwise-media-group/patchy/issues/817)) ([05b3db8](https://github.com/bitwise-media-group/patchy/commit/05b3db86a74636ff1b9dfedf2bd5f52389055089))
+* **deps:** update kubernetes monorepo to v0.37.4 ([#823](https://github.com/bitwise-media-group/patchy/issues/823)) ([6234d96](https://github.com/bitwise-media-group/patchy/commit/6234d96c4316caa667d0d38c2141c8d04b281c7d))
+* **deps:** update module github.com/aws/aws-sdk-go-v2/config to v1.33.26 ([#793](https://github.com/bitwise-media-group/patchy/issues/793)) ([5e3b58a](https://github.com/bitwise-media-group/patchy/commit/5e3b58a598170e9535ff0fa64167f25e163e6886))
+* **deps:** update module github.com/aws/smithy-go to v1.28.13 ([#788](https://github.com/bitwise-media-group/patchy/issues/788)) ([29f6c14](https://github.com/bitwise-media-group/patchy/commit/29f6c14f7f6943d16808bb91579027499c9b04b6))
+* **deps:** update module github.com/azure/azure-sdk-for-go/sdk/azcore to v1.24.1 ([#816](https://github.com/bitwise-media-group/patchy/issues/816)) ([694537c](https://github.com/bitwise-media-group/patchy/commit/694537c89c0c50199e5e4c1d3b0ebe12538c7a5e))
+* **deps:** update module github.com/coreos/go-oidc/v3 to v3.22.0 ([#797](https://github.com/bitwise-media-group/patchy/issues/797)) ([65122c8](https://github.com/bitwise-media-group/patchy/commit/65122c8331be563640496d2951a08db1a0a02c38))
+* **deps:** update module go.opentelemetry.io/otel/exporters/stdout/stdoutlog to v1 ([#799](https://github.com/bitwise-media-group/patchy/issues/799)) ([699a90e](https://github.com/bitwise-media-group/patchy/commit/699a90ef071c799181d7eda63e23420593b1c77d))
+* **deps:** update module google.golang.org/grpc to v1.85.1 ([#824](https://github.com/bitwise-media-group/patchy/issues/824)) ([5c52b23](https://github.com/bitwise-media-group/patchy/commit/5c52b23eb578944589bd89f8fbba3b993c475302))
+* **deps:** update module helm.sh/helm/v4 to v4.3.3 ([#809](https://github.com/bitwise-media-group/patchy/issues/809)) ([3154264](https://github.com/bitwise-media-group/patchy/commit/3154264d0b090c822b45267d35e512ea83e821dd))
+* **deps:** update opentelemetry-go monorepo to v1.48.0 ([#798](https://github.com/bitwise-media-group/patchy/issues/798)) ([470e967](https://github.com/bitwise-media-group/patchy/commit/470e967068d6ddc7e08eb84afa75f12af8ea3a04))
+
 ## [0.16.3](https://github.com/bitwise-media-group/patchy/compare/v0.16.2...v0.16.3) (2026-12-04)
 
 

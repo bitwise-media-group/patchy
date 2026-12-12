@@ -19,6 +19,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
+	"github.com/google/go-containerregistry/pkg/v1/tarball"
 )
 
 // Client performs registry operations with one keychain.
@@ -243,6 +244,21 @@ func (c *Client) Export(ctx context.Context, ref string, w io.Writer) error {
 	}
 	if err := crane.Export(img, w); err != nil {
 		return fmt.Errorf("export %s: %w", ref, err)
+	}
+	return nil
+}
+
+// ExportTarball streams the flattened filesystem of the image in the
+// docker-archive tarball at path into w: the archive twin of Export, for
+// scanners handed a local image (a fresh build no registry has seen). The
+// archive must hold exactly one image.
+func ExportTarball(path string, w io.Writer) error {
+	img, err := tarball.ImageFromPath(path, nil)
+	if err != nil {
+		return fmt.Errorf("load %s: %w", path, err)
+	}
+	if err := crane.Export(img, w); err != nil {
+		return fmt.Errorf("export %s: %w", path, err)
 	}
 	return nil
 }

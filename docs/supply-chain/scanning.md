@@ -12,15 +12,15 @@ Every scanner is an external binary, enabled in the config's `scan.scanners` blo
 scan:
   scanners:
     osv: { enabled: true } # osv-scanner v2
-    grype: { enabled: false } # grype; either or both
+    grype: { enabled: false, upstreamMatch: true } # grype; either or both
     kubescape: { enabled: true, mode: warn } # configuration scan; warn | fail
 ```
 
-| Scanner   | Scans                    | Invocation                                                                                   |
-| --------- | ------------------------ | -------------------------------------------------------------------------------------------- |
-| osv       | container images         | `osv-scanner scan image --archive` over a docker archive                                     |
-| grype     | container images         | `grype registry:<ref>` for a mirrored image, `grype docker-archive:<path>` for a local build |
-| kubescape | Kubernetes configuration | `kubescape scan <path>` with an empty `KUBECONFIG`, so no cluster is ever consulted          |
+| Scanner   | Scans                    | Invocation                                                                                                                                                  |
+| --------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| osv       | container images         | `osv-scanner scan image --archive` over a docker archive                                                                                                    |
+| grype     | container images         | `grype registry:<ref>` for a mirrored image, `grype docker-archive:<path>` for a local build; on Alpine, a [second pass](#vendor-apk-packages) over an SBOM |
+| kubescape | Kubernetes configuration | `kubescape scan <path>` with an empty `KUBECONFIG`, so no cluster is ever consulted                                                                         |
 
 Image scanners are off by default. An image scan with neither osv nor grype enabled is an error. So to turn image
 scanning off, you must set `scan.enabled: false` explicitly. When both scanners are on, both run and their findings are
@@ -29,6 +29,29 @@ combined.
 kubescape only reports by default. In `warn` mode its findings are printed and never block. Configuration findings such
 as broad RBAC or missing security contexts are often unavoidable for what an operator chart has to do. In `fail` mode,
 any finding fails the entry. When `kubescape` is not on `PATH`, the scan is skipped with a warning.
+
+### Vendor apk packages
+
+An Alpine image can carry apk packages that Alpine did not build. nginx.org's own `nginx` package is the usual example.
+Scanners treat it as `pkg:apk/alpine/nginx` and judge it against Alpine's advisory data, which describes Alpine's build
+of nginx, not nginx.org's. When Alpine records a CVE as fixed in an earlier version of its own package, that record wins
+over the upstream advisory, and grype drops the match it found in the nginx binary because the apk package owns that
+file. The result is an image that scans clean of CVEs its nginx has.
+
+grype's `upstreamMatch` (on by default) closes that gap. On an image grype reports as Alpine, patchy reads the apk
+database (`/lib/apk/db/installed`), picks the packages with no aports commit (the `c:` field, which Alpine's builders
+always stamp and vendors' builds lack), and runs grype again over a small CycloneDX SBOM of just those packages, at
+their upstream versions (`1.31.5-r1` becomes `1.31.5`) and with `--add-cpes-if-none`. grype then matches them by CPE
+against upstream advisories. Their upstream findings replace their Alpine-judged ones, reported against the apk package
+and version the image ships. Every other finding is kept as the first pass reported it.
+
+- If any part of the pass fails (the image export, the second grype run or its report), the whole scan fails. The first
+  pass alone is never reported as complete.
+- Images grype does not report as Alpine skip the pass and are pulled only once.
+- Set `scan.scanners.grype.upstreamMatch: false` to turn it off.
+
+It needs grype. osv-scanner has no way to match a package by CPE, so a setup that runs only osv stays exposed to this.
+Debian and RPM packages built by a vendor, and Wolfi images, are not covered yet.
 
 | What              | Image scan                              | Configuration scan                       |
 | ----------------- | --------------------------------------- | ---------------------------------------- |

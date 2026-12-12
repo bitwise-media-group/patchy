@@ -35,7 +35,7 @@ type Scanners struct {
 	OSV *ScannerToggle `yaml:"osv"`
 	// Grype shells out to grype, which must be on PATH when enabled
 	// (default disabled).
-	Grype *ScannerToggle `yaml:"grype"`
+	Grype *GrypeScanner `yaml:"grype"`
 	// Kubescape scans rendered manifests for misconfigurations (default
 	// enabled, warn-only; skipped with a warning when the binary is absent).
 	Kubescape *KubescapeScanner `yaml:"kubescape"`
@@ -44,6 +44,17 @@ type Scanners struct {
 // ScannerToggle enables or disables one scanner.
 type ScannerToggle struct {
 	Enabled bool `yaml:"enabled"`
+}
+
+// GrypeScanner configures the grype scan.
+type GrypeScanner struct {
+	Enabled bool `yaml:"enabled"`
+	// UpstreamMatch rescans the apk packages Alpine did not build (no
+	// aports commit in the apk database) against upstream advisories, so
+	// Alpine's fixed records for its own build of a name do not mask a
+	// vendor's build of it (default true). It applies only to images grype
+	// reports as Alpine.
+	UpstreamMatch *bool `yaml:"upstreamMatch"`
 }
 
 // KubescapeScanner configures the configuration scan.
@@ -58,6 +69,11 @@ func (s Scanners) OSVEnabled() bool { return s.OSV != nil && s.OSV.Enabled }
 
 // GrypeEnabled resolves the grype default (off).
 func (s Scanners) GrypeEnabled() bool { return s.Grype != nil && s.Grype.Enabled }
+
+// GrypeUpstreamMatch resolves the grype upstream-match default (on).
+func (s Scanners) GrypeUpstreamMatch() bool {
+	return s.Grype == nil || s.Grype.UpstreamMatch == nil || *s.Grype.UpstreamMatch
+}
 
 // KubescapeEnabled resolves the kubescape default (on).
 func (s Scanners) KubescapeEnabled() bool { return s.Kubescape == nil || s.Kubescape.Enabled }

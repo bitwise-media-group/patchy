@@ -139,7 +139,7 @@ them:
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `cosign` v3+         | `mirror validate` (provenance verification), `mirror sync` (provenance verification and signing), `build` (signing; not `--dry-run`) |
 | `osv-scanner` v2     | image scans when `scan.scanners.osv.enabled`                                                                                         |
-| `grype`              | image scans when `scan.scanners.grype.enabled`                                                                                       |
+| `grype`              | image scans when `scan.scanners.grype.enabled`, including the second pass over vendor apk packages on Alpine images                  |
 | `kubescape`          | configuration scans when `scan.scanners.kubescape.enabled`; skipped with a warning when missing                                      |
 | `docker` with buildx | `build` of image entries (not needed for manifests entries)                                                                          |
 

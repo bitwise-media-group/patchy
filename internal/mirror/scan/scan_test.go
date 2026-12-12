@@ -73,6 +73,36 @@ func (r *cannedRunner) Run(_ context.Context, _ string, args, env []string) ([]b
 
 func (r *cannedRunner) Look(string) bool { return r.have }
 
+// scriptedRun is one canned reply of a scriptedRunner.
+type scriptedRun struct {
+	stdout string
+	err    error
+}
+
+// scriptedRunner replies to successive runs in order, recording each
+// call's args. inspect, when set, sees each call's args while the files
+// they name still exist (the caller removes its temp dir on return).
+type scriptedRunner struct {
+	runs    []scriptedRun
+	calls   [][]string
+	inspect func(t *testing.T, call int, args []string)
+	t       *testing.T
+}
+
+func (r *scriptedRunner) Run(_ context.Context, _ string, args, _ []string) ([]byte, error) {
+	call := len(r.calls)
+	r.calls = append(r.calls, slices.Clone(args))
+	if r.inspect != nil {
+		r.inspect(r.t, call, args)
+	}
+	if call >= len(r.runs) {
+		r.t.Fatalf("unexpected run %d: %q", call+1, args)
+	}
+	return []byte(r.runs[call].stdout), r.runs[call].err
+}
+
+func (r *scriptedRunner) Look(string) bool { return true }
+
 const grypeJSON = `{
   "matches": [
     {

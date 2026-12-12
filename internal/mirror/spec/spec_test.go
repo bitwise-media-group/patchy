@@ -115,6 +115,20 @@ func TestScanDefaults(t *testing.T) {
 	if !(Scanners{OSV: &ScannerToggle{Enabled: true}}).OSVEnabled() {
 		t.Error("osv.enabled: true should enable osv")
 	}
+	off := false
+	for _, tt := range []struct {
+		name string
+		s    Scanners
+		want bool
+	}{
+		{"no grype block", Scanners{}, true},
+		{"grype enabled, upstreamMatch unset", Scanners{Grype: &GrypeScanner{Enabled: true}}, true},
+		{"upstreamMatch: false", Scanners{Grype: &GrypeScanner{Enabled: true, UpstreamMatch: &off}}, false},
+	} {
+		if got := tt.s.GrypeUpstreamMatch(); got != tt.want {
+			t.Errorf("%s: GrypeUpstreamMatch = %v, want %v", tt.name, got, tt.want)
+		}
+	}
 }
 
 func TestConfigResolveRejects(t *testing.T) {

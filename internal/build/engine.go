@@ -485,7 +485,11 @@ func (e *Engine) scanners() []scan.ArchiveScanner {
 		out = append(out, &scan.OSV{Registry: e.reg, Runner: e.tools})
 	}
 	if e.global.Scan.Scanners.GrypeEnabled() {
-		out = append(out, &scan.Grype{Runner: e.tools})
+		out = append(out, &scan.Grype{
+			Registry:      e.reg,
+			Runner:        e.tools,
+			UpstreamMatch: e.global.Scan.Scanners.GrypeUpstreamMatch(),
+		})
 	}
 	return out
 }

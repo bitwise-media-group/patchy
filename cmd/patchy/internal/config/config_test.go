@@ -128,6 +128,30 @@ func TestLoadFormats(t *testing.T) {
 	}
 }
 
+// TestGrypeUpstreamMatch decodes scan.scanners.grype.upstreamMatch: on
+// when the key is absent, off only when a layer says false.
+func TestGrypeUpstreamMatch(t *testing.T) {
+	tests := []struct {
+		name, content string
+		want          bool
+	}{
+		{"default", "scan:\n  scanners:\n    grype: {enabled: true}\n", true},
+		{"explicit false", "scan:\n  scanners:\n    grype: {enabled: true, upstreamMatch: false}\n", false},
+		{"explicit true", "scan:\n  scanners:\n    grype: {enabled: true, upstreamMatch: true}\n", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRoots(t)
+			r.write("patchy.yaml", tt.content)
+			sc := r.load().File.Scan.Scanners
+			if !sc.GrypeEnabled() || sc.GrypeUpstreamMatch() != tt.want {
+				t.Errorf("grype enabled %v upstreamMatch %v, want true %v",
+					sc.GrypeEnabled(), sc.GrypeUpstreamMatch(), tt.want)
+			}
+		})
+	}
+}
+
 func TestLoadNoFiles(t *testing.T) {
 	l := newRoots(t).load()
 	if len(l.Sources) != 0 || l.File == nil {
@@ -194,7 +218,7 @@ mirror:
 scan:
   failOn: [CRITICAL]
   scanners:
-    grype: {enabled: false}
+    grype: {enabled: false, upstreamMatch: false}
 signing: null
 mirror:
   sourceRegistryRewrites:
@@ -209,9 +233,9 @@ mirror:
 		t.Errorf("failOn = %v", f.Scan.FailOn)
 	}
 	// Maps merge recursively.
-	if !f.Scan.Scanners.OSVEnabled() || f.Scan.Scanners.GrypeEnabled() {
-		t.Errorf("scanners = osv %v grype %v, want home's osv kept and grype overridden",
-			f.Scan.Scanners.OSVEnabled(), f.Scan.Scanners.GrypeEnabled())
+	if !f.Scan.Scanners.OSVEnabled() || f.Scan.Scanners.GrypeEnabled() || f.Scan.Scanners.GrypeUpstreamMatch() {
+		t.Errorf("scanners = osv %v grype %v upstreamMatch %v, want home's osv kept and grype overridden",
+			f.Scan.Scanners.OSVEnabled(), f.Scan.Scanners.GrypeEnabled(), f.Scan.Scanners.GrypeUpstreamMatch())
 	}
 	// null deletes an inherited key.
 	if f.Signing.Provider != "" || f.Signing.KMS != nil {

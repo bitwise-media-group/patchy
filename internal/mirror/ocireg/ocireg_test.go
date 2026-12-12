@@ -4,9 +4,13 @@
 package ocireg
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
+	"io"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -204,6 +208,44 @@ func TestCopyPreservesDigest(t *testing.T) {
 	}
 	if got != want {
 		t.Errorf("copied digest = %s, want %s", got, want)
+	}
+}
+
+// TestExportTarball flattens a saved docker archive and finds the file
+// its layer carries.
+func TestExportTarball(t *testing.T) {
+	img, err := crane.Image(map[string][]byte{"etc/release": []byte("v1\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "image.tar")
+	if err := crane.Save(img, "example.test/app:v1", archive); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := ExportTarball(archive, &buf); err != nil {
+		t.Fatalf("ExportTarball: %v", err)
+	}
+	tr := tar.NewReader(&buf)
+	var found string
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hdr.Name == "etc/release" {
+			b, _ := io.ReadAll(tr)
+			found = string(b)
+		}
+	}
+	if found != "v1\n" {
+		t.Errorf("etc/release = %q, want the layer's content", found)
+	}
+	if err := ExportTarball(filepath.Join(t.TempDir(), "missing.tar"), io.Discard); err == nil {
+		t.Error("ExportTarball of a missing archive should fail")
 	}
 }
 

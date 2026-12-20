@@ -28,8 +28,8 @@ cloud.google.com/go/orgpolicy v1.22.1 h1:7ALTEnwYhRc2P0I83IoUHxkAZTR4E63OXBL0wrU
 cloud.google.com/go/orgpolicy v1.22.1/go.mod h1:yleebuPUQYw8z6yHHYogRE0Q9ZYJqNF0pqnOLKpwM3E=
 cloud.google.com/go/osconfig v1.24.1 h1:uBxsE4kAlGf++PYciUd7pin+XNS0gnwe+2L3m4RfBDA=
 cloud.google.com/go/osconfig v1.24.1/go.mod h1:U3YyRnGGuLAHp80flWyuVIQuVLLuOly+gRxfKiQwZYM=
-cloud.google.com/go/storage v1.71.1 h1:VV+UWTHX07FLnwNi2cGL9ECRHEnA9UzIMC6D88DrQgk=
-cloud.google.com/go/storage v1.71.1/go.mod h1:S4Fb7xUi2nm0TSlnl8V3Cc+Q0+g6AOBpzt57j5/jY8U=
+cloud.google.com/go/storage v1.72.0 h1:9WTkWw8J47XsoMrmidNcbQa+1xM/f/IGUTeetFgSYzM=
+cloud.google.com/go/storage v1.72.0/go.mod h1:9GjqMhIuQUG74PwfyJETPMqc91w0qyfzoij+Skbscp4=
 cloud.google.com/go/trace v1.17.0 h1:7+RAkTVGq3rmO2G74BdhpP1Bvbk3rFWzGt1MfMfHBt8=
 cloud.google.com/go/trace v1.17.0/go.mod h1:GTuZUt8sliPaEYVumjlXAjc4ClYld/nxWBALepV7Mx4=
 dario.cat/mergo v1.0.2 h1:85+piFYR1tMbRrLcDwR18y4UKJ3aH1Tbzi24VRW1TK8=

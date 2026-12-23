@@ -280,6 +280,14 @@ func TestLoadStrictKeys(t *testing.T) {
 			want: []string{"patchy.yaml:", "'build.images[0].secrets[0]' has invalid keys: value"},
 		},
 		{
+			name: "unknown key inside a build cache",
+			file: "patchy.yaml",
+			content: "build:\n  cache:\n    form: [type=gha]\n  images:\n    - name: web\n" +
+				"      repository: platform/web\n      cache: {too: [type=gha]}\n",
+			want: []string{"patchy.yaml:", "'build.cache' has invalid keys: form",
+				"'build.images[0].cache' has invalid keys: too"},
+		},
+		{
 			name:    "top-level unknown key",
 			file:    "patchy.yaml",
 			content: "bogus: true\n",
@@ -383,6 +391,10 @@ scan:
 build:
   architectures: [amd64, linux/arm64/v8]
   tags: ["${VERSION}"]
+  parallel: 4
+  cache:
+    from: ["type=gha,scope=${PATCHY_ENTRY}"]
+    to: ["type=gha,scope=${PATCHY_ENTRY},mode=max"]
   images:
     - name: controller
       repository: patchy/controller
@@ -417,6 +429,13 @@ build:
 	}
 	if !reflect.DeepEqual(entries[0].Image.Secrets, wantSecrets) {
 		t.Errorf("secrets = %+v", entries[0].Image.Secrets)
+	}
+	wantCache := &build.Cache{
+		From: []string{"type=gha,scope=${PATCHY_ENTRY}"},
+		To:   []string{"type=gha,scope=${PATCHY_ENTRY},mode=max"},
+	}
+	if s.Parallel != 4 || !reflect.DeepEqual(entries[0].Cache, wantCache) || entries[1].Cache != nil {
+		t.Errorf("parallel = %d, caches = %+v / %+v", s.Parallel, entries[0].Cache, entries[1].Cache)
 	}
 
 	bad := newRoots(t)

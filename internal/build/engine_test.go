@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -46,17 +47,21 @@ const (
 )
 
 // fakeBuilder writes one fixed artifact into the requested OCI layout,
-// so every build of a world yields the same digest.
+// so every build of a world yields the same digest. Builds may run in
+// parallel; read calls only once they have returned.
 type fakeBuilder struct {
 	t     *testing.T
 	index v1.ImageIndex // written when set
 	image v1.Image      // written otherwise
+	mu    sync.Mutex
 	calls []buildx.Request
 	err   error
 }
 
 func (b *fakeBuilder) Build(_ context.Context, r buildx.Request) error {
+	b.mu.Lock()
 	b.calls = append(b.calls, r)
+	b.mu.Unlock()
 	if b.err != nil {
 		return b.err
 	}
@@ -73,6 +78,7 @@ func (b *fakeBuilder) Build(_ context.Context, r buildx.Request) error {
 // fakeScanner reports canned findings for every archive.
 type fakeScanner struct {
 	findings []scan.Finding
+	mu       sync.Mutex
 	scanned  int
 }
 
@@ -82,7 +88,9 @@ func (s *fakeScanner) ScanArchive(_ context.Context, path string) ([]scan.Findin
 	if _, err := os.Stat(path); err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
 	s.scanned++
+	s.mu.Unlock()
 	return s.findings, nil
 }
 
@@ -112,6 +120,20 @@ type world struct {
 	global  *spec.Config
 	spec    *Spec
 	env     map[string]string
+	// events is the narration, appended through the engine's serialized
+	// OnEvent.
+	events []Event
+}
+
+// notes lists the narration messages for one entry.
+func (w *world) notes(entry string) []string {
+	var out []string
+	for _, e := range w.events {
+		if e.Entry == entry {
+			out = append(out, e.Message)
+		}
+	}
+	return out
 }
 
 // platformIndex builds a two-platform index plus an attestation manifest.
@@ -254,6 +276,7 @@ func (w *world) engine() *Engine {
 			v, ok := w.env[k]
 			return v, ok
 		},
+		OnEvent: func(e Event) { w.events = append(w.events, e) },
 		Verify: func(_ context.Context, s verify.Subject) error {
 			if slices.Contains(w.signer.signed, s.Ref) {
 				return nil
@@ -756,6 +779,137 @@ func TestBuildSinglePlatformImage(t *testing.T) {
 	}
 }
 
+// TestBuildCache: the cache specs resolve option over entry over build
+// default (each direction on its own), expand ${ENV} and ${PATCHY_ENTRY},
+// fail before the build on an unset variable, and drop the export in runs
+// that publish nothing.
+func TestBuildCache(t *testing.T) {
+	def := &Cache{
+		From: []string{"type=registry,ref=r/cache:${PATCHY_ENTRY}"},
+		To:   []string{"type=registry,ref=r/cache:${PATCHY_ENTRY},mode=max"},
+	}
+	tests := []struct {
+		name               string
+		build, image       *Cache
+		opts               Options
+		wantFrom, wantTo   []string
+		wantErr, wantNote  string
+		allowlistRefresh   bool
+		wantNoBuilderCalls bool
+	}{
+		{name: "none"},
+		{
+			name: "build default, per entry", build: def,
+			wantFrom: []string{"type=registry,ref=r/cache:controller"},
+			wantTo:   []string{"type=registry,ref=r/cache:controller,mode=max"},
+			wantNote: "importing cache from 1 source, exporting cache to 1 destination",
+		},
+		{
+			name: "image replaces the default whole", build: def,
+			image:    &Cache{From: []string{"type=gha,scope=${GITHUB_REF_NAME}-${PATCHY_ENTRY}"}},
+			wantFrom: []string{"type=gha,scope=main-controller"},
+		},
+		{name: "empty image block turns it off", build: def, image: &Cache{}},
+		{
+			name: "options replace each direction", build: def,
+			opts:     Options{CacheFrom: []string{"type=local,src=/c", "type=gha"}},
+			wantFrom: []string{"type=local,src=/c", "type=gha"},
+			wantTo:   []string{"type=registry,ref=r/cache:controller,mode=max"},
+			wantNote: "importing cache from 2 sources, exporting cache to 1 destination",
+		},
+		{
+			name: "an empty option turns a direction off", build: def,
+			opts:     Options{CacheTo: []string{}},
+			wantFrom: []string{"type=registry,ref=r/cache:controller"},
+		},
+		{
+			name: "unset variable fails before the build", image: &Cache{To: []string{"type=gha,token=${NOPE}"}},
+			wantErr: `cache to[0] "type=gha,token=${NOPE}": ${NOPE} is not set`, wantNoBuilderCalls: true,
+		},
+		{
+			name: "dry run drops the export, unexpanded",
+			image: &Cache{
+				From: []string{"type=gha,scope=${PATCHY_ENTRY}"},
+				To:   []string{"type=gha,scope=${PATCHY_ENTRY},url=${NOPE}"},
+			},
+			opts:     Options{DryRun: true},
+			wantFrom: []string{"type=gha,scope=controller"},
+			wantNote: "cache export skipped (dry run)",
+		},
+		{
+			name: "allowlist update drops the export", build: def, allowlistRefresh: true,
+			wantFrom: []string{"type=registry,ref=r/cache:controller"},
+			wantNote: "cache export skipped (allowlist update)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.spec.Cache, w.spec.Images[0].Cache = tt.build, tt.image
+			yes := true
+			w.spec.Images[0].Scan.Allowlist.Generate = &yes
+			var err error
+			if tt.allowlistRefresh {
+				_, err = w.engine().updateAllowlist(context.Background(), "controller", tt.opts)
+			} else {
+				_, err = w.engine().Build(context.Background(), "controller", tt.opts)
+			}
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("error = %v, want %q", err, tt.wantErr)
+				}
+				if tt.wantNoBuilderCalls && len(w.builder.calls) != 0 {
+					t.Errorf("built despite the bad cache spec")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(w.builder.calls) != 1 {
+				t.Fatalf("builder calls = %d", len(w.builder.calls))
+			}
+			r := w.builder.calls[0]
+			if !slices.Equal(r.CacheFrom, tt.wantFrom) || !slices.Equal(r.CacheTo, tt.wantTo) {
+				t.Errorf("cache = from %q to %q, want from %q to %q", r.CacheFrom, r.CacheTo, tt.wantFrom, tt.wantTo)
+			}
+			if tt.wantNote != "" && !slices.ContainsFunc(w.notes("controller"), func(n string) bool {
+				return strings.Contains(n, tt.wantNote)
+			}) {
+				t.Errorf("notes %q lack %q", w.notes("controller"), tt.wantNote)
+			}
+		})
+	}
+}
+
+// TestBuildCacheExports publishes for real, so the export survives, and
+// the narration never carries an expanded value.
+func TestBuildCacheExports(t *testing.T) {
+	w := newWorld(t)
+	w.env["CACHE_HOST"] = "cache.secret.example"
+	w.spec.Cache = &Cache{
+		From: []string{"type=registry,ref=${CACHE_HOST}/${PATCHY_ENTRY}"},
+		To:   []string{"type=registry,ref=${CACHE_HOST}/${PATCHY_ENTRY},mode=max"},
+	}
+	if _, err := w.engine().Build(context.Background(), "controller", Options{}); err != nil {
+		t.Fatal(err)
+	}
+	r := w.builder.calls[0]
+	want := "type=registry,ref=cache.secret.example/controller,mode=max"
+	if len(r.CacheTo) != 1 || r.CacheTo[0] != want {
+		t.Errorf("cache to = %q, want %q", r.CacheTo, want)
+	}
+	for _, e := range w.events {
+		if strings.Contains(e.Message, "cache.secret.example") {
+			t.Errorf("narration leaked an expanded cache spec: %q", e.Message)
+		}
+	}
+	// Manifests entries take no cache.
+	if _, err := w.engine().Build(context.Background(), "platform", Options{DryRun: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUpdateAllowlist(t *testing.T) {
 	w := newWorld(t)
 	w.closedRegistry()
@@ -904,6 +1058,25 @@ func TestSpecValidate(t *testing.T) {
 			mutate:  func(s *Spec) { s.Images[0].Secrets = []Secret{{ID: "tok", Src: "  "}} },
 			wantErr: "src is blank",
 		},
+		{name: "negative parallel", mutate: func(s *Spec) { s.Parallel = -1 }, wantErr: "build.parallel must be 0"},
+		{name: "parallel zero means all", mutate: func(s *Spec) { s.Parallel = 0 }},
+		{
+			name: "cache",
+			mutate: func(s *Spec) {
+				s.Cache = &Cache{From: []string{"type=gha,scope=${PATCHY_ENTRY}"}, To: []string{"type=gha,mode=max"}}
+				s.Images[0].Cache = &Cache{}
+			},
+		},
+		{
+			name:    "blank default cache spec",
+			mutate:  func(s *Spec) { s.Cache = &Cache{From: []string{" "}} },
+			wantErr: "build: cache.from[0] is empty",
+		},
+		{
+			name:    "multi-line image cache spec",
+			mutate:  func(s *Spec) { s.Images[0].Cache = &Cache{To: []string{"type=gha\nmode=max"}} },
+			wantErr: "(controller): cache.to[0] spans lines",
+		},
 		{
 			name: "image newDays past maxDays",
 			mutate: func(s *Spec) {
@@ -928,6 +1101,16 @@ func TestSpecValidate(t *testing.T) {
 				t.Errorf("Validate = %v, want %q", err, tt.wantErr)
 			}
 		})
+	}
+	// An image's cache replaces the default whole; an empty one turns it off.
+	def := &Cache{From: []string{"type=gha"}}
+	own := &Cache{To: []string{"type=local,dest=/c"}}
+	s := &Spec{Cache: def, Images: []Image{{Name: "a"}, {Name: "b", Cache: own}, {Name: "c", Cache: &Cache{}}},
+		Manifests: []Manifests{{Name: "m"}}}
+	entries := s.Entries()
+	if entries[0].Cache != def || entries[1].Cache != own || entries[2].Cache == nil ||
+		len(entries[2].Cache.From)+len(entries[2].Cache.To) != 0 || entries[3].Cache != nil {
+		t.Errorf("caches = %+v %+v %+v %+v", entries[0].Cache, entries[1].Cache, entries[2].Cache, entries[3].Cache)
 	}
 	// Defaults: dockerfile under the context, context ".".
 	img := Image{Context: "src"}

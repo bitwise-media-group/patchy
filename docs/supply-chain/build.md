@@ -17,6 +17,9 @@ registries:
 
 build:
   architectures: [amd64, arm64] # default for image entries; amd64 means linux/amd64
+  parallel: 4 # entries built at once (default 1; 0 means all); see Parallel builds
+  cache: # default buildx cache for image entries; see Caching
+    from: ["type=registry,ref=ghcr.io/acme/cache/${PATCHY_ENTRY}:main"]
   tags: # default for every entry; an entry's own list replaces it
     - "${VERSION}-${CHANNEL:-edge}.${PATCHY_TIMESTAMP}.g${GITHUB_SHA:0:7}"
     - "sha-${GITHUB_SHA}"
@@ -57,11 +60,35 @@ patchy build --all                        # build, scan, publish, sign
 patchy build controller --registry ghcr   # one entry, one registry
 patchy build --all --tag '${VERSION}'     # replace the configured tag templates for this run
 patchy build --all --update-allowlists    # regenerate security/allowlists/<name>.yaml
+patchy build --all --parallel 4           # four entries at once
 ```
 
-Entries run one at a time (buildx runs steps in parallel inside a build). `--all` carries on past a failed entry and
-exits non-zero at the end. With an empty `build:` block, `--all` does nothing and reports that there is nothing to
-build. So one shared task can run it in every repository.
+`--all` carries on past a failed entry and exits non-zero at the end. With an empty `build:` block, `--all` does nothing
+and reports that there is nothing to build. So one shared task can run it in every repository.
+
+## Parallel builds
+
+By default entries build one at a time. buildx already runs independent steps in parallel inside one build, so a single
+image keeps the builder busy for part of its run, but a repository with many images waits for each in turn.
+`--parallel N` builds up to N entries at once, and `0` builds every selected entry at once. It can also come from
+`PATCHY_BUILD_PARALLEL` or `build.parallel`; the flag wins, then the variable, then the config.
+
+Each entry still runs its own build, scan, publish and sign, and fails on its own:
+
+- **Results keep their order.** The results table, markdown and JSON list entries in the order they were given (config
+  order under `--all`), whichever finished first.
+- **Narration interleaves.** Every progress line on stderr names its entry (`patchy: [controller] built sha256:…`), so
+  the lines of several builds mix but stay readable.
+- **Failures.** `--all` carries on past a failed entry. Without it (explicit names), a failure stops new entries from
+  starting, and the entries already running finish. patchy never interrupts an entry mid-publish, which could leave a
+  tag pushed but unsigned.
+- **One builder.** All the builds go to the active buildx builder, which runs a step shared by several Dockerfiles (the
+  same base image and the same `RUN`) once and shares the result.
+- **Resources.** N builds want roughly N times the CPU and memory, and much more under QEMU emulation for foreign
+  architectures. On a small CI runner, 2 to 4 is a sensible start.
+
+When grype is enabled, patchy updates its vulnerability database once before a parallel run, so concurrent first scans
+do not race to download it.
 
 ## Images
 
@@ -70,6 +97,7 @@ Each image entry runs:
 ```text
 docker buildx build --file <dockerfile> --platform <platforms> [--target <t>] [--build-arg K=V]... \
   [--secret id=<id>,env=<VAR>|src=<path>]... \
+  [--cache-from <spec>]... [--cache-to <spec>]... \
   --output type=oci,dest=<tmp>,tar=false[,rewrite-timestamp=true] <context>
 ```
 
@@ -121,6 +149,57 @@ unset or empty variable, or a `src` that is missing or not a regular file, fails
 names the id. To drop the secret with a note instead, mark it `optional: true`. Use this for a Dockerfile that mounts it
 with `required=false` (the `RUN --mount` default). BuildKit leaves secret contents out of cache keys, so rotating a
 secret does not invalidate the cache. When a new value must trigger a rebuild, change something the step depends on.
+
+## Caching
+
+Image builds can import and export a [buildx cache](https://docs.docker.com/build/cache/backends/), so CI reuses the
+layers of earlier runs instead of rebuilding every step. patchy passes the specs to buildx untouched, as `--cache-from`
+and `--cache-to`, in the order written:
+
+```yaml
+build:
+  cache: # the default for every image entry
+    from: ["type=gha,scope=${PATCHY_ENTRY}"]
+    to: ["type=gha,scope=${PATCHY_ENTRY},mode=max"]
+  images:
+    - name: controller
+      repository: platform/controller
+      # no cache block: the default, with scope=controller
+    - name: docs
+      repository: platform/docs
+      cache: # replaces the default whole
+        from: ["type=registry,ref=ghcr.io/acme/cache/docs:main"]
+    - name: tools
+      repository: platform/tools
+      cache: {} # caching off for this image
+```
+
+- **Where specs come from.** `build.cache` is the default. An image's own `cache` block replaces it whole, and an empty
+  one (`cache: {}`) turns caching off for that image. `--cache-from` and `--cache-to` replace the configured lists for
+  every image in the run, each on its own; an empty value (`--cache-to ''`) turns that list off. Both flags repeat, and
+  a spec's commas stay part of the spec. Manifests entries take no cache.
+- **Templates.** Each spec is `${ENV}`-expanded like a tag, plus the built-in `${PATCHY_ENTRY}`, the entry's name. One
+  default then gives every image its own cache scope or ref. An unset variable fails the entry before it builds.
+- **Runs that publish nothing import but never export.** `--dry-run` and `--update-allowlists` drop the `to` list with a
+  note (`cache export skipped (dry run)`), without expanding it. A pull request can then read the cache that `main`
+  writes, but cannot write to it, which matters for pull requests from forks.
+- **The builder.** Exporting a cache needs a `docker-container` builder (the plain `docker` driver refuses
+  `--cache-to`). That is also the builder multi-platform builds need.
+
+Two backends cover most CI:
+
+- `type=registry,ref=<registry>/<repo>:<tag>[,mode=max]` keeps the cache in an OCI registry, under docker's own login.
+  Use a repository of its own: cache refs are not build entries, so patchy never scans, signs or tag-protects them.
+- `type=gha,scope=<scope>[,mode=max]` keeps it in the GitHub Actions cache. buildx reads the Actions runtime token and
+  cache URL from the environment, which GitHub does not give a plain `run:` step. Expose them with
+  `crazy-max/ghaction-github-runtime` first (see [Running it in CI](#running-it-in-ci)).
+
+`mode=max` also caches the layers of intermediate stages, which pays off for multi-stage Dockerfiles. **Never put a
+credential in a cache spec**: buildx reads registry and Actions credentials from its own environment. patchy narrates
+only how many specs an entry uses, never their values, but buildx itself may log them.
+
+A cache is an input to your images, like a base image: BuildKit reuses the layers it finds there. Import only from a
+cache your own trusted builds write.
 
 ## Flux manifests
 
@@ -271,10 +350,14 @@ before publishing (`docker login`, or a cloud auth action). Keyless signing need
 ```yaml
 - uses: docker/setup-qemu-action@<sha> # only for foreign-architecture images
 - uses: docker/setup-buildx-action@<sha> # a docker-container builder
-- run: patchy build --all --dry-run -o markdown >> "$GITHUB_STEP_SUMMARY"
+- uses: crazy-max/ghaction-github-runtime@<sha> # only for a type=gha cache
+- run: patchy build --all --dry-run --parallel 4 -o markdown >> "$GITHUB_STEP_SUMMARY"
   env:
     VERSION: "0.0.0" # anything that expands; nothing is published
 ```
+
+With a `type=gha` cache in `build.cache`, the pull request imports what `main` wrote, and the dry run drops the export.
+The publishing job on `main` runs the same command without `--dry-run`, and exports.
 
 **Build secrets.** Map each secret that an image's `env` names onto the `patchy build` step. The variable then exists
 only in that step's environment:
@@ -312,13 +395,14 @@ changed under `security/allowlists/`, the same way the mirror's update sweep doe
 
 ## Troubleshooting
 
-| Symptom                                               | Cause and fix                                                                                                                                        |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OCI exporter is not supported for the docker driver` | the active builder is the plain `docker` driver: create a `docker-container` builder (above) or turn on the containerd image store                   |
-| `exec format error` during a build step               | a foreign-architecture `RUN` without QEMU: register binfmt handlers                                                                                  |
-| `${VERSION} is not set`                               | a tag, arg, secret `src`, `source` or `revision` template references an unset variable: set it, or give it a `${VERSION:-default}`                   |
-| `secret "<id>": environment variable X is not set`    | the image declares a secret whose variable is unset or empty: export it (in CI, map it into the step's `env`), or mark the secret `optional: true`   |
-| `secret "<id>": src … does not exist`                 | the secret's file is missing (relative paths resolve against the working directory): create it first, or mark the secret `optional: true`            |
-| `no image scanner enabled`                            | image scanning is on but `scan.scanners.osv` and `scan.scanners.grype` are both off: enable one, or set the entry's `scan.enabled: false` on purpose |
-| `skipped-tag-exists`                                  | the tag already names another digest: tags never move, so build a new tag (the timestamp and commit in the default templates make each build unique) |
-| allowlist lint errors before the build                | `security/allowlists/<name>.yaml` breaks policy: every entry needs `id`, `statement` and an `expired_at` within `maxDays`                            |
+| Symptom                                                             | Cause and fix                                                                                                                                        |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OCI exporter is not supported for the docker driver`               | the active builder is the plain `docker` driver: create a `docker-container` builder (above) or turn on the containerd image store                   |
+| `cache export feature is currently not supported for docker driver` | `--cache-to` on the plain `docker` driver: create a `docker-container` builder (above), or drop the cache's `to` list                                |
+| `exec format error` during a build step                             | a foreign-architecture `RUN` without QEMU: register binfmt handlers                                                                                  |
+| `${VERSION} is not set`                                             | a tag, arg, secret `src`, `source` or `revision` template references an unset variable: set it, or give it a `${VERSION:-default}`                   |
+| `secret "<id>": environment variable X is not set`                  | the image declares a secret whose variable is unset or empty: export it (in CI, map it into the step's `env`), or mark the secret `optional: true`   |
+| `secret "<id>": src … does not exist`                               | the secret's file is missing (relative paths resolve against the working directory): create it first, or mark the secret `optional: true`            |
+| `no image scanner enabled`                                          | image scanning is on but `scan.scanners.osv` and `scan.scanners.grype` are both off: enable one, or set the entry's `scan.enabled: false` on purpose |
+| `skipped-tag-exists`                                                | the tag already names another digest: tags never move, so build a new tag (the timestamp and commit in the default templates make each build unique) |
+| allowlist lint errors before the build                              | `security/allowlists/<name>.yaml` breaks policy: every entry needs `id`, `statement` and an `expired_at` within `maxDays`                            |

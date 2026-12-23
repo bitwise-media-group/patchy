@@ -94,6 +94,38 @@ func TestExpandEdgeScheme(t *testing.T) {
 	}
 }
 
+// TestWithEntry: PATCHY_ENTRY names the entry and shadows a real variable
+// of that name; everything else still reaches the underlying lookup.
+func TestWithEntry(t *testing.T) {
+	base := WithBuiltins(env(map[string]string{"PATCHY_ENTRY": "env", "REF": "main"}), "20261110090807")
+	tests := []struct {
+		tmpl, want, wantErr string
+	}{
+		{tmpl: "type=gha,scope=${PATCHY_ENTRY}", want: "type=gha,scope=controller"},
+		{tmpl: "type=registry,ref=r/cache:${PATCHY_ENTRY}-${REF}", want: "type=registry,ref=r/cache:controller-main"},
+		{tmpl: "${PATCHY_TIMESTAMP}", want: "20261110090807"},
+		{tmpl: "${UNSET}", wantErr: "${UNSET} is not set"},
+	}
+	lookup := WithEntry(base, "controller")
+	for _, tt := range tests {
+		got, err := Expand(tt.tmpl, lookup)
+		switch {
+		case tt.wantErr != "":
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("Expand(%q) = %q, %v; want error %q", tt.tmpl, got, err, tt.wantErr)
+			}
+		case err != nil || got != tt.want:
+			t.Errorf("Expand(%q) = %q, %v; want %q", tt.tmpl, got, err, tt.want)
+		}
+	}
+	if _, ok := base(EntryVar); !ok {
+		t.Fatal("test env lost PATCHY_ENTRY")
+	}
+	if v, _ := WithBuiltins(env(nil), "x")(EntryVar); v != "" {
+		t.Errorf("PATCHY_ENTRY leaked outside WithEntry: %q", v)
+	}
+}
+
 func TestTimestamp(t *testing.T) {
 	now := time.Date(2026, 11, 10, 9, 8, 7, 0, time.FixedZone("x", 3600))
 	tests := []struct {

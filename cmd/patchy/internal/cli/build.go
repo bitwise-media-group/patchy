@@ -17,6 +17,11 @@ import (
 	"github.com/bitwise-media-group/patchy/internal/mirror/spec"
 )
 
+// buildKeys maps the build command's flags onto the build: config block.
+var buildKeys = map[string]string{
+	"parallel": "build.parallel",
+}
+
 // buildEngineHook adjusts the engine config before the engine is built. Tests
 // use it to inject fakes (builder, scanners, signer). It is nil in production.
 var buildEngineHook func(*build.Config)
@@ -30,6 +35,8 @@ func newBuildCmd(opts *Options) *cobra.Command {
 		updateAllowlists bool
 		registries       []string
 		tags             []string
+		cacheFrom        []string
+		cacheTo          []string
 	)
 	cmd := &cobra.Command{
 		Use:   "build [name]...",
@@ -55,12 +62,26 @@ func newBuildCmd(opts *Options) *cobra.Command {
 			"a tag already at the build's digest is skipped, and a tag at another digest is\n" +
 			"left alone with a warning. With SOURCE_DATE_EPOCH set, rebuilding one commit\n" +
 			"gives the same digest.\n\n" +
+			"Entries build one at a time unless --parallel (PATCHY_BUILD_PARALLEL,\n" +
+			"build.parallel) says otherwise; 0 builds every selected entry at once. Each\n" +
+			"entry still runs its own build, scan, publish and sign, and fails on its own.\n" +
+			"Narration interleaves (each line names its entry), and results print in the\n" +
+			"order the entries were given. Without --all, a failure stops new entries from\n" +
+			"starting, and the ones already running finish.\n\n" +
+			"Image builds can import and export a buildx cache. build.cache {from, to} is\n" +
+			"the default, an image's own cache block replaces it (cache: {} turns it off),\n" +
+			"and --cache-from / --cache-to replace either list for the run (an empty value\n" +
+			"turns that list off). The values are raw buildx cache specs, ${ENV}-expanded,\n" +
+			"plus the built-in ${PATCHY_ENTRY}, the entry's name, so one spec gives every\n" +
+			"image its own scope. Exporting needs a docker-container builder. Never put a\n" +
+			"credential in a cache spec.\n\n" +
 			"--dry-run builds and scans but never contacts a registry, so it is safe in PR CI\n" +
 			"with no push credentials. It needs no registries configured: without any, it\n" +
 			"reports each build's digest. --update-allowlists rebuilds and rescans each image\n" +
 			"entry whose scan.allowlist.generate is true, and regenerates its allowlist. It\n" +
 			"never pushes, signs, or fails on findings. Reviewers accept the risk when they\n" +
-			"review the allowlist diff in the PR.\n\n" +
+			"review the allowlist diff in the PR. Both import a configured cache but never\n" +
+			"export one.\n\n" +
 			"Needs docker with buildx (multi-platform builds need a docker-container\n" +
 			"builder or the containerd image store), cosign (>= v3) for signing, and the\n" +
 			"enabled scanners on PATH.\n\n" + configHelp,
@@ -68,15 +89,22 @@ func newBuildCmd(opts *Options) *cobra.Command {
 			"  patchy build --all -o markdown                    # publish, summary ready to paste\n" +
 			"  patchy build controller --registry ghcr\n" +
 			"  patchy build --all --tag 'v${VERSION}'            # replace the configured tags\n" +
-			"  patchy build --all --update-allowlists            # regenerate security/allowlists/",
+			"  patchy build --all --update-allowlists            # regenerate security/allowlists/\n" +
+			"  patchy build --all --parallel 4                   # four entries at once\n" +
+			"  patchy build --all --cache-from 'type=gha,scope=${PATCHY_ENTRY}' \\\n" +
+			"    --cache-to 'type=gha,scope=${PATCHY_ENTRY},mode=max'",
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: buildEntryCompletion,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			loaded, err := loadPatchyConfig()
+			v, loaded, err := loadCLIConfig(cmd, buildKeys)
 			if err != nil {
 				return err
 			}
 			noteConfigSources(opts, loaded)
+			parallel, err := buildParallel(v.Get("build.parallel"))
+			if err != nil {
+				return errUsage(err)
+			}
 			global, spec, err := resolveBuildConfig(loaded.File, dryRun || updateAllowlists)
 			if err != nil {
 				return err
@@ -115,28 +143,24 @@ func newBuildCmd(opts *Options) *cobra.Command {
 				notef(opts.ErrOut, "patchy: the patchy config has no build entries "+
 					"(build.images, build.manifests); nothing to build\n")
 			}
+			run := build.Options{
+				DryRun: dryRun, Registries: registries, Tags: tags,
+				CacheFrom: cacheOverride(cmd, "cache-from", cacheFrom),
+				CacheTo:   cacheOverride(cmd, "cache-to", cacheTo),
+				Parallel:  parallel, KeepGoing: all,
+			}
+			if parallel != 1 && len(names) > 1 {
+				at := len(names)
+				if parallel > 0 && parallel < at {
+					at = parallel
+				}
+				notef(opts.ErrOut, "patchy: building %d entries, %d at a time\n", len(names), at)
+			}
 			if updateAllowlists {
-				return runUpdateAllowlists(cmd, opts, eng, names, all, format)
+				return runUpdateAllowlists(cmd, opts, eng, names, run, format)
 			}
 
-			results := []build.Result{}
-			failed := 0
-			for _, name := range names {
-				res, err := eng.Build(cmd.Context(), name, build.Options{
-					DryRun: dryRun, Registries: registries, Tags: tags,
-				})
-				if res == nil {
-					res = &build.Result{Name: name}
-				}
-				if err != nil {
-					failed++
-					res.Err = err.Error()
-				}
-				results = append(results, *res)
-				if err != nil && !all {
-					break
-				}
-			}
+			results, failed := eng.BuildEach(cmd.Context(), names, run)
 			if err := renderBuildResults(opts, results, format); err != nil {
 				return err
 			}
@@ -156,11 +180,53 @@ func newBuildCmd(opts *Options) *cobra.Command {
 		"restrict publishing to the named registries (repeatable or comma-separated; default all)")
 	fl.StringSliceVar(&tags, "tag", nil,
 		"replace the configured tag templates for this run (repeatable; still ${ENV}-expanded)")
+	fl.Int("parallel", 1, "entries to build at once (0: every selected entry)")
+	// StringArray, not StringSlice: a cache spec is itself comma-separated.
+	fl.StringArrayVar(&cacheFrom, "cache-from", nil,
+		"buildx cache import spec replacing the configured ones (repeatable; ${ENV} and ${PATCHY_ENTRY} "+
+			"expanded; '' imports none)")
+	fl.StringArrayVar(&cacheTo, "cache-to", nil,
+		"buildx cache export spec replacing the configured ones (repeatable; ${ENV} and ${PATCHY_ENTRY} "+
+			"expanded; '' exports none; dropped by --dry-run and --update-allowlists)")
 	cmd.MarkFlagsMutuallyExclusive("dry-run", "update-allowlists")
 	cmd.AddCommand(newBuildPromoteCmd(opts))
 	_ = cmd.RegisterFlagCompletionFunc("registry", registryCompletion)
 	_ = cmd.RegisterFlagCompletionFunc("tag", noFileCompletion)
+	_ = cmd.RegisterFlagCompletionFunc("parallel", noFileCompletion)
+	_ = cmd.RegisterFlagCompletionFunc("cache-from", noFileCompletion)
+	_ = cmd.RegisterFlagCompletionFunc("cache-to", noFileCompletion)
 	return cmd
+}
+
+// buildParallel parses the resolved parallelism (an int from the flag or a
+// config file, a string from PATCHY_BUILD_PARALLEL) strictly: a typo must
+// not quietly mean 0, every entry at once.
+func buildParallel(raw any) (int, error) {
+	const from = "--parallel, PATCHY_BUILD_PARALLEL or build.parallel"
+	n, err := strconv.Atoi(strings.TrimSpace(fmt.Sprint(raw)))
+	switch {
+	case err != nil:
+		return 0, fmt.Errorf("parallel %q is not a whole number (from %s)", raw, from)
+	case n < 0:
+		return 0, fmt.Errorf("parallel must be 0 (every entry at once) or more (got %d, from %s)", n, from)
+	}
+	return n, nil
+}
+
+// cacheOverride turns a cache flag into the engine's override: nil when the
+// flag was not given (the config applies), else its non-empty values, so
+// an empty --cache-to value turns exporting off.
+func cacheOverride(cmd *cobra.Command, flag string, values []string) []string {
+	if !cmd.Flags().Changed(flag) {
+		return nil
+	}
+	out := []string{}
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // selectBuildEntries resolves the entries a run covers: explicit names (in
@@ -201,24 +267,9 @@ func resolveBuildConfig(f *config.File, local bool) (*spec.Config, *build.Spec, 
 }
 
 // runUpdateAllowlists regenerates each selected entry's allowlist.
-func runUpdateAllowlists(cmd *cobra.Command, opts *Options, eng *build.Engine, names []string, all bool,
+func runUpdateAllowlists(cmd *cobra.Command, opts *Options, eng *build.Engine, names []string, run build.Options,
 	format printer.Format) error {
-	results := []build.AllowlistResult{}
-	failed := 0
-	for _, name := range names {
-		res, err := eng.UpdateAllowlist(cmd.Context(), name)
-		if res == nil {
-			res = &build.AllowlistResult{Name: name}
-		}
-		if err != nil {
-			failed++
-			res.Err = err.Error()
-		}
-		results = append(results, *res)
-		if err != nil && !all {
-			break
-		}
-	}
+	results, failed := eng.UpdateAllowlists(cmd.Context(), names, run)
 	if err := renderAllowlistResults(opts, results, format); err != nil {
 		return err
 	}

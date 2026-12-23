@@ -66,11 +66,42 @@ func TestArgs(t *testing.T) {
 				"--secret id=gh_token,env=GH_TOKEN --secret id=npmrc,src=/run/secrets/.npmrc " +
 				"--output type=oci,dest=/tmp/oci,tar=false .",
 		},
+		{
+			name: "cache specs in the order given, after secrets and before output",
+			r: Request{
+				Dockerfile: "Dockerfile", Context: ".", Platforms: []string{"linux/amd64"},
+				Secrets:   []Secret{{ID: "tok", Env: "TOK"}},
+				CacheFrom: []string{"type=registry,ref=r/c:main", "type=gha,scope=controller"},
+				CacheTo:   []string{"type=gha,scope=controller,mode=max"},
+				Output:    "/tmp/oci",
+			},
+			want: "buildx build --file Dockerfile --platform linux/amd64 --secret id=tok,env=TOK " +
+				"--cache-from type=registry,ref=r/c:main --cache-from type=gha,scope=controller " +
+				"--cache-to type=gha,scope=controller,mode=max " +
+				"--output type=oci,dest=/tmp/oci,tar=false .",
+		},
 	}
 	for _, tt := range tests {
 		if got := strings.Join(Args(tt.r), " "); got != tt.want {
 			t.Errorf("%s:\n got %s\nwant %s", tt.name, got, tt.want)
 		}
+	}
+}
+
+// TestArgsCacheSpecsStayWhole: a spec's commas are buildx's CSV, so each
+// spec is one argv element, never split.
+func TestArgsCacheSpecsStayWhole(t *testing.T) {
+	spec := "type=registry,ref=r.example/cache:x,mode=max"
+	args := Args(Request{Dockerfile: "D", Context: ".", Platforms: []string{"linux/amd64"}, Output: "/o",
+		CacheFrom: []string{spec}, CacheTo: []string{spec}})
+	var got []string
+	for i, a := range args {
+		if a == "--cache-from" || a == "--cache-to" {
+			got = append(got, args[i+1])
+		}
+	}
+	if len(got) != 2 || got[0] != spec || got[1] != spec {
+		t.Errorf("cache values = %q, want %q twice", got, spec)
 	}
 }
 
@@ -103,6 +134,13 @@ func TestBuild(t *testing.T) {
 			&cannedRunner{have: true, err: errors.New("docker: exit status 1 (ERROR: Multi-platform build is " +
 				"not supported for the docker driver.)")},
 			"docker-container",
+		},
+		{
+			"docker driver cache export",
+			&cannedRunner{have: true, err: errors.New("docker: exit status 1 (ERROR: failed to build: Cache " +
+				"export is not supported for the docker driver. ERROR: cache export feature is currently not " +
+				"supported for docker driver.)")},
+			"cannot export a build cache",
 		},
 		{"dockerfile failure", &cannedRunner{have: true, err: errors.New("exit status 1 (RUN false)")}, "RUN false"},
 	}

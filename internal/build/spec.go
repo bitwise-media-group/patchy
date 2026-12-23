@@ -36,6 +36,13 @@ type Spec struct {
 	Tags      []string    `yaml:"tags"`
 	Images    []Image     `yaml:"images"`
 	Manifests []Manifests `yaml:"manifests"`
+	// Parallel is how many entries build at once (0: every selected entry;
+	// unset means 1). The CLI's --parallel and PATCHY_BUILD_PARALLEL
+	// override it.
+	Parallel int `yaml:"parallel"`
+	// Cache is the default buildx cache for image entries; an image's own
+	// cache block replaces it whole.
+	Cache *Cache `yaml:"cache"`
 	// Policy restricts the registries image builds may pull from. The CLI
 	// resolves it (with every enforced layer's) into spec.Config.Policy,
 	// which is what the engine enforces; this field is only its YAML home.
@@ -71,6 +78,19 @@ type Image struct {
 	Tags []string `yaml:"tags"`
 	// Scan overrides the config's scan block for this image.
 	Scan spec.ScanOverride `yaml:"scan"`
+	// Cache replaces the build-level default cache for this image when set;
+	// an empty block (cache: {}) turns caching off for it.
+	Cache *Cache `yaml:"cache"`
+}
+
+// Cache is a buildx cache import and export: raw --cache-from and
+// --cache-to specs (type=registry,ref=…; type=gha,scope=…), passed through
+// in order. Each expands ${ENV} at build time, plus the built-in
+// ${PATCHY_ENTRY}, the entry's name. Never put a credential in one: buildx
+// reads registry and Actions credentials from its own environment.
+type Cache struct {
+	From []string `yaml:"from"`
+	To   []string `yaml:"to"`
 }
 
 // Secret is one BuildKit secret an image build mounts. Exactly one of Env
@@ -129,6 +149,9 @@ type Entry struct {
 	Manifests *Manifests
 	// Platforms is the normalized platform list (images only).
 	Platforms []string
+	// Cache is the unexpanded cache (entry over build default; images
+	// only, nil when neither is set).
+	Cache *Cache
 }
 
 // Entries lists every entry, images first, in declaration order.
@@ -143,7 +166,7 @@ func (s *Spec) Entries() []Entry {
 		out = append(out, Entry{
 			Name: img.Name, Kind: KindImage, Repository: img.Repository,
 			Tags: pickTags(img.Tags, s.Tags), Scan: img.Scan, Image: img,
-			Platforms: Platforms(archs),
+			Platforms: Platforms(archs), Cache: pickCache(img.Cache, s.Cache),
 		})
 	}
 	for i := range s.Manifests {
@@ -169,6 +192,15 @@ func (s *Spec) Entry(name string) (Entry, bool) {
 // pickTags resolves an entry's tag list: its own when set, else the default.
 func pickTags(entry, def []string) []string {
 	if len(entry) > 0 {
+		return entry
+	}
+	return def
+}
+
+// pickCache resolves an image's cache: its own block when set (even an
+// empty one, which turns caching off), else the default.
+func pickCache(entry, def *Cache) *Cache {
+	if entry != nil {
 		return entry
 	}
 	return def
@@ -217,11 +249,17 @@ var (
 )
 
 // Validate checks the build block against the config's scan defaults:
-// names (well-formed, unique across both kinds), repositories, platforms,
-// manifests paths, and each entry's scan block (including the resolved
+// parallel, the cache specs, names (well-formed, unique across both kinds),
+// repositories, platforms, manifests paths, and each entry's scan block (including the resolved
 // allowlist horizon for images, and the image-only fields a manifests
 // entry may not set).
 func (s *Spec) Validate(global spec.Scan) error {
+	if s.Parallel < 0 {
+		return fmt.Errorf("build.parallel must be 0 (every entry at once) or more (got %d)", s.Parallel)
+	}
+	if err := validateCache("build", s.Cache); err != nil {
+		return err
+	}
 	seen := map[string]string{}
 	claim := func(prefix, name string) error {
 		if !nameRe.MatchString(name) {
@@ -290,6 +328,9 @@ func (s *Spec) validateImage(prefix string, img Image, global spec.Scan) error {
 	if err := validateSecrets(prefix, img.Secrets); err != nil {
 		return err
 	}
+	if err := validateCache(prefix, img.Cache); err != nil {
+		return err
+	}
 	if err := validateTags(prefix, img.Tags); err != nil {
 		return err
 	}
@@ -338,6 +379,29 @@ func validateSecrets(prefix string, secrets []Secret) error {
 				at, s.Env)
 		case s.Src != "" && strings.TrimSpace(s.Src) == "":
 			return fmt.Errorf("%s: src is blank", at)
+		}
+	}
+	return nil
+}
+
+// validateCache rejects blank and multi-line specs; buildx parses the rest
+// at build time, after expansion.
+func validateCache(prefix string, c *Cache) error {
+	if c == nil {
+		return nil
+	}
+	for _, list := range []struct {
+		key   string
+		specs []string
+	}{{"from", c.From}, {"to", c.To}} {
+		for i, v := range list.specs {
+			switch {
+			case strings.TrimSpace(v) == "":
+				return fmt.Errorf("%s: cache.%s[%d] is empty", prefix, list.key, i)
+			case strings.ContainsAny(v, "\r\n"):
+				return fmt.Errorf("%s: cache.%s[%d] spans lines (a buildx cache spec is one line)",
+					prefix, list.key, i)
+			}
 		}
 	}
 	return nil

@@ -41,6 +41,9 @@ build:
   # a pre-release range such as "<1.0.0-0 >=0.14.0-0".
   tags:
     - "v${VERSION}-edge.${PATCHY_TIMESTAMP}.g${GIT_COMMIT:0:7}"
+  # Build four images at once. The images only COPY prebuilt binaries, so a
+  # buildx cache buys little here and none is configured.
+  parallel: 4
   images:
     - name: source-controller
       repository: source-controller

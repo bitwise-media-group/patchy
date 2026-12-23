@@ -30,6 +30,10 @@ type Request struct {
 	// where docker reads the value (an environment variable or a file);
 	// the value itself never enters the argv.
 	Secrets []Secret
+	// CacheFrom and CacheTo are raw buildx cache specs (type=registry,…,
+	// type=gha,…), already expanded, emitted in the order given.
+	CacheFrom []string
+	CacheTo   []string
 	// Output is the OCI layout directory the build exports to.
 	Output string
 	// SourceDateEpoch, when set, is passed to buildx and turns on
@@ -66,6 +70,12 @@ func Args(r Request) []string {
 	byID := func(a, b Secret) int { return strings.Compare(a.ID, b.ID) }
 	for _, s := range slices.SortedFunc(slices.Values(r.Secrets), byID) {
 		args = append(args, "--secret", s.spec())
+	}
+	for _, c := range r.CacheFrom {
+		args = append(args, "--cache-from", c)
+	}
+	for _, c := range r.CacheTo {
+		args = append(args, "--cache-to", c)
 	}
 	output := "type=oci,dest=" + r.Output + ",tar=false"
 	if r.SourceDateEpoch != "" {
@@ -112,6 +122,9 @@ var (
 		"OCI exporter is not supported for the docker driver",
 		"docker exporter does not currently support exporting manifest lists",
 	}
+	unsupportedCacheExport = []string{
+		"cache export feature is currently not supported for docker driver",
+	}
 )
 
 // classify maps a failed build onto an actionable error when the failure
@@ -128,6 +141,13 @@ func classify(err error) error {
 			return fmt.Errorf("the active buildx builder cannot export a multi-platform OCI layout: "+
 				"use a docker-container builder (docker buildx create --use --driver docker-container) "+
 				"or enable the containerd image store: %w", err)
+		}
+	}
+	for _, s := range unsupportedCacheExport {
+		if strings.Contains(msg, s) {
+			return fmt.Errorf("the active buildx builder cannot export a build cache (--cache-to): "+
+				"use a docker-container builder (docker buildx create --use --driver docker-container), "+
+				"or drop the cache's to: list: %w", err)
 		}
 	}
 	return fmt.Errorf("docker buildx build: %w", err)

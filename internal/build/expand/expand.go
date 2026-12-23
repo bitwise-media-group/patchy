@@ -17,6 +17,10 @@ type Lookup func(name string) (value string, ok bool)
 // TimestampVar is the built-in run timestamp's name.
 const TimestampVar = "PATCHY_TIMESTAMP"
 
+// EntryVar is the built-in entry name, defined only while expanding a
+// build entry's cache specs (WithEntry).
+const EntryVar = "PATCHY_ENTRY"
+
 // TimestampLayout is the built-in's format: UTC yyyymmddhhmmss.
 const TimestampLayout = "20060102150405"
 
@@ -183,6 +187,17 @@ func WithBuiltins(lookup Lookup, timestamp string) Lookup {
 	return func(name string) (string, bool) {
 		if name == TimestampVar {
 			return timestamp, true
+		}
+		return lookup(name)
+	}
+}
+
+// WithEntry layers the built-in PATCHY_ENTRY (the build entry's name) over
+// lookup, so one cache spec can give every entry its own scope.
+func WithEntry(lookup Lookup, entry string) Lookup {
+	return func(name string) (string, bool) {
+		if name == EntryVar {
+			return entry, true
 		}
 		return lookup(name)
 	}

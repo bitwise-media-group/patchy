@@ -24,6 +24,14 @@
 // never contact a registry; UpdateAllowlist rebuilds and rescans to
 // regenerate an allowlist without publishing anything.
 //
+// BuildEach and UpdateAllowlists run several entries at once, bounded by
+// Options.Parallel, each through its own whole flow; results keep the order
+// the names were given, and a failure stops new entries from starting
+// (unless KeepGoing) without interrupting those running. Image builds pass
+// buildx cache specs through (the build block's cache, an image's own, or
+// the run's override), expanded with the built-in ${PATCHY_ENTRY}; runs
+// that publish nothing import a cache but never export one.
+//
 // The engine never discovers config files and never touches git: the CLI
 // hands it a resolved config, and the calling pipeline owns commits.
 package build

@@ -10,7 +10,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -46,11 +48,19 @@ build:
       path: deploy/flux
 `
 
-// cliBuilder writes a random linux/amd64 image into the layout.
-type cliBuilder struct{ calls int }
+// cliBuilder writes a random linux/amd64 image into the layout. Builds may
+// run in parallel; read calls and reqs once the command has returned.
+type cliBuilder struct {
+	mu    sync.Mutex
+	calls int
+	reqs  []buildx.Request
+}
 
 func (b *cliBuilder) Build(_ context.Context, r buildx.Request) error {
+	b.mu.Lock()
 	b.calls++
+	b.reqs = append(b.reqs, r)
+	b.mu.Unlock()
 	img, err := random.Image(64, 1)
 	if err != nil {
 		return err
@@ -360,6 +370,128 @@ func TestBuildPromoteCommandValidation(t *testing.T) {
 			}
 			if tt.usage && !isUsage(err) {
 				t.Errorf("not a usage error: %v", err)
+			}
+		})
+	}
+}
+
+// execBuild runs the CLI, returning stdout, stderr and the error.
+func execBuild(t *testing.T, args ...string) (string, string, error) {
+	t.Helper()
+	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+	root := NewRoot(&Options{Out: out, ErrOut: errOut, Output: "table", NoColor: true})
+	root.SetOut(out)
+	root.SetErr(errOut)
+	root.SetArgs(args)
+	err := root.ExecuteContext(context.Background())
+	return out.String(), errOut.String(), err
+}
+
+// TestBuildCommandParallel resolves --parallel through flag >
+// PATCHY_BUILD_PARALLEL > build.parallel > 1, rejecting a negative or
+// non-numeric value as a usage error. Results keep the config's order.
+func TestBuildCommandParallel(t *testing.T) {
+	withParallel := strings.Replace(buildConfig, "build:\n", "build:\n  parallel: 0\n", 1)
+	tests := []struct {
+		name, config, env string
+		args              []string
+		wantNote          string // "" means the serial default (no note)
+		wantErr           string
+	}{
+		{name: "default is serial", config: buildConfig},
+		{name: "flag", config: buildConfig, args: []string{"--parallel", "2"},
+			wantNote: "building 2 entries, 2 at a time"},
+		{name: "zero means every entry", config: buildConfig, args: []string{"--parallel", "0"},
+			wantNote: "building 2 entries, 2 at a time"},
+		{name: "environment", config: buildConfig, env: "3", wantNote: "building 2 entries, 2 at a time"},
+		{name: "config", config: withParallel, wantNote: "building 2 entries, 2 at a time"},
+		{name: "flag beats environment and config", config: withParallel, env: "4", args: []string{"--parallel", "1"}},
+		{name: "environment beats config", config: withParallel, env: "1"},
+		{name: "negative flag", config: buildConfig, args: []string{"--parallel", "-1"}, wantErr: "must be 0"},
+		{name: "negative environment", config: buildConfig, env: "-2", wantErr: "must be 0"},
+		{name: "non-numeric environment", config: buildConfig, env: "lots", wantErr: "not a whole number"},
+		{
+			name: "negative config", config: strings.Replace(buildConfig, "build:\n", "build:\n  parallel: -1\n", 1),
+			wantErr: "parallel must be 0",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b, _ := buildWorkspace(t, tt.config)
+			if tt.env != "" {
+				t.Setenv("PATCHY_BUILD_PARALLEL", tt.env)
+			}
+			args := append([]string{"build", "--all", "--dry-run", "-o", "json"}, tt.args...)
+			out, errOut, err := execBuild(t, args...)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("error = %v, want %q", err, tt.wantErr)
+				}
+				if !isUsage(err) {
+					t.Errorf("not a usage error: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("build: %v\n%s", err, errOut)
+			}
+			if got := strings.Contains(errOut, "at a time"); got != (tt.wantNote != "") ||
+				(tt.wantNote != "" && !strings.Contains(errOut, tt.wantNote)) {
+				t.Errorf("stderr = %q, want note %q", errOut, tt.wantNote)
+			}
+			var results []build.Result
+			if err := json.Unmarshal([]byte(out), &results); err != nil {
+				t.Fatalf("decode %s: %v", out, err)
+			}
+			if len(results) != 2 || results[0].Name != "controller" || results[1].Name != "platform" ||
+				b.calls != 1 {
+				t.Errorf("results = %+v, builds %d", results, b.calls)
+			}
+		})
+	}
+}
+
+// TestBuildCommandCache passes cache specs through whole (commas and all),
+// expands ${PATCHY_ENTRY}, drops the export on a dry run, and lets an empty
+// flag turn the configured import off.
+func TestBuildCommandCache(t *testing.T) {
+	withCache := strings.Replace(buildConfig, "build:\n",
+		"build:\n  cache:\n    from: [\"type=registry,ref=r.invalid/cache:${PATCHY_ENTRY}\"]\n", 1)
+	tests := []struct {
+		name, config string
+		args         []string
+		wantFrom     []string
+		wantNote     string
+	}{
+		{name: "config", config: withCache, wantFrom: []string{"type=registry,ref=r.invalid/cache:controller"}},
+		{
+			name: "flags replace the config", config: withCache,
+			args: []string{
+				"--cache-from", "type=gha,scope=${PATCHY_ENTRY}", "--cache-from", "type=local,src=/c",
+				"--cache-to", "type=gha,scope=${PATCHY_ENTRY},mode=max",
+			},
+			wantFrom: []string{"type=gha,scope=controller", "type=local,src=/c"},
+			wantNote: "[controller] cache export skipped (dry run)",
+		},
+		{name: "an empty flag turns the import off", config: withCache, args: []string{"--cache-from", ""}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b, _ := buildWorkspace(t, tt.config)
+			args := append([]string{"build", "controller", "--dry-run"}, tt.args...)
+			_, errOut, err := execBuild(t, args...)
+			if err != nil {
+				t.Fatalf("build: %v\n%s", err, errOut)
+			}
+			if len(b.reqs) != 1 {
+				t.Fatalf("builds = %d", len(b.reqs))
+			}
+			r := b.reqs[0]
+			if !slices.Equal(r.CacheFrom, tt.wantFrom) || len(r.CacheTo) != 0 {
+				t.Errorf("cache = from %q to %q, want from %q and no export", r.CacheFrom, r.CacheTo, tt.wantFrom)
+			}
+			if tt.wantNote != "" && !strings.Contains(errOut, tt.wantNote) {
+				t.Errorf("stderr = %q, want %q", errOut, tt.wantNote)
 			}
 		})
 	}

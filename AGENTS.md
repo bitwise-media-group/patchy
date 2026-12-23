@@ -344,6 +344,10 @@ completions/        GENERATED shell completions. They are committed so the Homeb
     file path, never a value.
   - It scans BEFORE any push. It publishes to every registry (`<url>/<repository>:<tag>`) and signs for each one. Tags
     never move: each result is pushed, skipped-current or skipped-tag-exists.
+  - `BuildEach` / `UpdateAllowlists` (`parallel.go`) run up to `--parallel` entries at once, each through its whole
+    flow, results in the order given; `OnEvent` is serialized. Image builds pass buildx `--cache-from` / `--cache-to`
+    specs through (`build.cache`, an image's own `cache`, or the flags), expanded with `${PATCHY_ENTRY}`; runs that
+    publish nothing drop the export.
   - `--dry-run` needs no registries (`File.BuildPlanConfig`), so public repos commit none.
   - `Promote` (`patchy build promote`) adds a tag to the newest signed build that matches a glob, without rebuilding,
     and reports its revision annotation.

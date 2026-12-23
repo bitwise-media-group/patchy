@@ -13,6 +13,8 @@
 // Any other $ is an error rather than a literal, so a forgotten brace
 // fails the build instead of publishing a tag with a $ in it. PATCHY_TIMESTAMP
 // is a built-in: a UTC yyyymmddhhmmss fixed once per run (Timestamp).
+// PATCHY_ENTRY is another, defined only for cache specs: the name of the
+// entry being built (WithEntry).
 //
 // Everything here is pure; the caller supplies the lookup.
 package expand

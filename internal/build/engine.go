@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bitwise-media-group/patchy/internal/build/buildx"
@@ -63,7 +64,9 @@ type Config struct {
 	// LookupEnv resolves ${VAR} references and SOURCE_DATE_EPOCH (nil:
 	// os.LookupEnv).
 	LookupEnv func(string) (string, bool)
-	// OnEvent receives narration (nil discards it).
+	// OnEvent receives narration (nil discards it). Calls never overlap,
+	// even while entries build in parallel, but events from different
+	// entries interleave.
 	OnEvent func(Event)
 }
 
@@ -124,6 +127,16 @@ func New(cfg Config) (*Engine, error) {
 	}
 	if e.onEvent == nil {
 		e.onEvent = func(Event) {}
+	} else {
+		// Entries build in parallel (BuildEach), so serialize the
+		// callback: callers never see two events at once.
+		var mu sync.Mutex
+		onEvent := e.onEvent
+		e.onEvent = func(ev Event) {
+			mu.Lock()
+			defer mu.Unlock()
+			onEvent(ev)
+		}
 	}
 	e.ensurer = sign.Ensurer{Verify: cfg.Verify, NewSigner: cfg.NewSigner}
 	if e.ensurer.Verify == nil {
@@ -140,16 +153,29 @@ func New(cfg Config) (*Engine, error) {
 	return e, nil
 }
 
-// Options tunes one Build call.
+// Options tunes one Build call (or a BuildEach / UpdateAllowlists run).
 type Options struct {
 	// DryRun builds and scans, then reports would-push rows without
-	// contacting any registry.
+	// contacting any registry. It imports a configured cache but never
+	// exports one.
 	DryRun bool
 	// Registries restricts publishing to the named registries (nil: all).
 	Registries []string
 	// Tags replaces the configured tag templates for this run (still
 	// expanded).
 	Tags []string
+	// CacheFrom and CacheTo replace every image's configured cache import
+	// and export specs (each independently; nil keeps the config, empty
+	// turns that direction off). Still expanded, with ${PATCHY_ENTRY}.
+	CacheFrom []string
+	CacheTo   []string
+	// Parallel bounds how many entries BuildEach and UpdateAllowlists run
+	// at once (0: all of them; 1: one at a time).
+	Parallel int
+	// KeepGoing makes BuildEach and UpdateAllowlists start the remaining
+	// entries after one fails; without it, no new entry starts (those
+	// already running finish).
+	KeepGoing bool
 }
 
 // Entries lists every configured entry.
@@ -196,7 +222,7 @@ func (e *Engine) Build(ctx context.Context, name string, opts Options) (*Result,
 	if entry.Kind == KindManifests {
 		return res, e.buildManifests(ctx, entry, tags, regs, opts.DryRun, res)
 	}
-	return res, e.buildImage(ctx, entry, tags, regs, opts.DryRun, res)
+	return res, e.buildImage(ctx, entry, tags, regs, opts, res)
 }
 
 // tagRe is the OCI distribution tag grammar.
@@ -275,8 +301,12 @@ func workspace() (string, func(), error) {
 // source policy, lint the allowlist, build, scan every platform, and
 // publish only when nothing blocks.
 func (e *Engine) buildImage(ctx context.Context, entry Entry, tags []string, regs []spec.Registry,
-	dryRun bool, res *Result) error {
-	in, err := e.buildInputs(entry)
+	opts Options, res *Result) error {
+	noExport := ""
+	if opts.DryRun {
+		noExport = "dry run"
+	}
+	in, err := e.buildInputs(entry, opts, noExport)
 	if err != nil {
 		return err
 	}
@@ -308,19 +338,23 @@ func (e *Engine) buildImage(ctx context.Context, entry Entry, tags []string, reg
 	if report.Failed() {
 		return fmt.Errorf("%d blocking finding(s); nothing pushed", len(report.Blocking))
 	}
-	res.Records, err = e.publish(ctx, entry, b, tags, regs, true, dryRun)
+	res.Records, err = e.publish(ctx, entry, b, tags, regs, true, opts.DryRun)
 	return err
 }
 
 // buildInputs are an image build's resolved inputs.
 type buildInputs struct {
-	args    map[string]string
-	secrets []buildx.Secret
+	args      map[string]string
+	secrets   []buildx.Secret
+	cacheFrom []string
+	cacheTo   []string
 }
 
-// buildInputs resolves an image's build args and secrets before anything
-// is built, so a bad template or a missing secret fails fast.
-func (e *Engine) buildInputs(entry Entry) (buildInputs, error) {
+// buildInputs resolves an image's build args, secrets and cache specs
+// before anything is built, so a bad template or a missing secret fails
+// fast. A non-empty noExport (the reason, e.g. "dry run") drops the cache
+// export: a run that publishes nothing leaves the shared cache alone.
+func (e *Engine) buildInputs(entry Entry, opts Options, noExport string) (buildInputs, error) {
 	args, err := e.args(entry.Image)
 	if err != nil {
 		return buildInputs{}, err
@@ -329,7 +363,74 @@ func (e *Engine) buildInputs(entry Entry) (buildInputs, error) {
 	if err != nil {
 		return buildInputs{}, err
 	}
-	return buildInputs{args: args, secrets: secrets}, nil
+	from, to, err := e.cache(entry, opts, noExport)
+	if err != nil {
+		return buildInputs{}, err
+	}
+	return buildInputs{args: args, secrets: secrets, cacheFrom: from, cacheTo: to}, nil
+}
+
+// cache resolves an image's buildx cache specs: the run's override per
+// direction, else the entry's (or the build default), expanded with
+// ${PATCHY_ENTRY}. A non-empty noExport drops the to: specs (unexpanded,
+// so a dry run needs none of their variables) with a note naming why.
+// Narration gives counts only: a spec may carry values from ${ENV}.
+func (e *Engine) cache(entry Entry, opts Options, noExport string) ([]string, []string, error) {
+	var from, to []string
+	if entry.Cache != nil {
+		from, to = entry.Cache.From, entry.Cache.To
+	}
+	if opts.CacheFrom != nil {
+		from = opts.CacheFrom
+	}
+	if opts.CacheTo != nil {
+		to = opts.CacheTo
+	}
+	if noExport != "" && len(to) > 0 {
+		e.notef(entry.Name, "build", "cache export skipped (%s)", noExport)
+		to = nil
+	}
+	lookup := expand.WithEntry(e.lookup, entry.Name)
+	expandAll := func(dir string, specs []string) ([]string, error) {
+		out := make([]string, 0, len(specs))
+		for i, tmpl := range specs {
+			v, err := expand.Expand(tmpl, lookup)
+			if err != nil {
+				return nil, fmt.Errorf("cache %s[%d] %q: %w", dir, i, tmpl, err)
+			}
+			if strings.TrimSpace(v) == "" || strings.ContainsAny(v, "\r\n") {
+				return nil, fmt.Errorf("cache %s[%d] %q expands to a blank or multi-line spec", dir, i, tmpl)
+			}
+			out = append(out, v)
+		}
+		return out, nil
+	}
+	from, err := expandAll("from", from)
+	if err != nil {
+		return nil, nil, err
+	}
+	if to, err = expandAll("to", to); err != nil {
+		return nil, nil, err
+	}
+	var parts []string
+	if len(from) > 0 {
+		parts = append(parts, fmt.Sprintf("importing cache from %d %s", len(from), plural(len(from), "source")))
+	}
+	if len(to) > 0 {
+		parts = append(parts, fmt.Sprintf("exporting cache to %d %s", len(to), plural(len(to), "destination")))
+	}
+	if len(parts) > 0 {
+		e.notef(entry.Name, "build", "%s", strings.Join(parts, ", "))
+	}
+	return from, to, nil
+}
+
+// plural pluralizes noun unless n is one.
+func plural(n int, noun string) string {
+	if n == 1 {
+		return noun
+	}
+	return noun + "s"
 }
 
 // args expands an image's build-arg values; keys keep their case.
@@ -428,6 +529,8 @@ func (e *Engine) buildLayout(ctx context.Context, entry Entry, in buildInputs, w
 		Target:          img.Target,
 		Args:            in.args,
 		Secrets:         in.secrets,
+		CacheFrom:       in.cacheFrom,
+		CacheTo:         in.cacheTo,
 		Output:          filepath.Join(work, "oci"),
 		SourceDateEpoch: sde,
 	}
@@ -691,6 +794,12 @@ func (e *Engine) publish(ctx context.Context, entry Entry, b built, tags []strin
 // and never fails on findings: reviewing the allowlist diff in the PR is
 // where the risk gets accepted.
 func (e *Engine) UpdateAllowlist(ctx context.Context, name string) (*AllowlistResult, error) {
+	return e.updateAllowlist(ctx, name, Options{})
+}
+
+// updateAllowlist is UpdateAllowlist under a run's options (only the cache
+// overrides apply).
+func (e *Engine) updateAllowlist(ctx context.Context, name string, opts Options) (*AllowlistResult, error) {
 	entry, err := e.Entry(name)
 	if err != nil {
 		return nil, err
@@ -711,7 +820,7 @@ func (e *Engine) UpdateAllowlist(ctx context.Context, name string) (*AllowlistRe
 	if !policy.Enabled {
 		return skip("scanning disabled (" + disabledBy(policy) + ")")
 	}
-	in, err := e.buildInputs(entry)
+	in, err := e.buildInputs(entry, opts, "allowlist update")
 	if err != nil {
 		return res, err
 	}

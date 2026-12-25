@@ -45,7 +45,7 @@ go = "1.27.5"
 # osv-scanner is a runtime dependency of `patchy mirror` image scanning
 # (the scan stage shells out to it). cosign, which sign/verify shell out
 # to, is already pinned by the shared toolchain.
-"aqua:google/osv-scanner" = "2.8.0"
+"aqua:google/osv-scanner" = "2.8.1"
 "go:sigs.k8s.io/controller-tools/cmd/controller-gen" = "v0.23.0"
 "go:sigs.k8s.io/controller-runtime/tools/setup-envtest" = "v0.25.3"
 "go:golang.org/x/perf/cmd/benchstat" = "v0.0.0-20261209194708-331cfee220ce"

@@ -1,6 +1,6 @@
 ---
-version: 0.16.4 # x-release-please-version
-title: "What's new in Patchy 0.16.4" # x-release-please-version
+version: 0.16.5 # x-release-please-version
+title: "What's new in Patchy 0.16.5" # x-release-please-version
 ---
 
 <!--

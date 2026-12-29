@@ -40,7 +40,7 @@ type UpgradeResult struct {
 }
 
 // Upgrade converges one entry: splice the target pin (empty target keeps
-// the current pin), re-pick tracked tags, then regenerate the derived
+// the current pin; it may omit the entry's tag prefix), re-pick tracked tags, then regenerate the derived
 // state in place. Later pipeline stages (upstream verification, scanning,
 // allowlist derivation) run on top of the regenerated tree.
 func (e *Engine) Upgrade(ctx context.Context, entry spec.Entry, target string) (*UpgradeResult, error) {
@@ -65,7 +65,11 @@ func (e *Engine) UpgradePinned(ctx context.Context, entry spec.Entry) (*UpgradeR
 // explicit versionConstraint, and every lockstep group member in the store
 // pins the same version.
 func (e *Engine) ValidatePins(entry spec.Entry) error {
-	ok, err := semverpick.Satisfies(entry.Version(), entry.VersionConstraint())
+	release, err := entry.Release()
+	if err != nil {
+		return fmt.Errorf("%s: %w", entry.Name, err)
+	}
+	ok, err := semverpick.Satisfies(release, entry.VersionConstraint())
 	if err != nil {
 		return fmt.Errorf("%s: %w", entry.Name, err)
 	}
@@ -93,7 +97,7 @@ func validateTrackPin(entry spec.Entry, i int, rule spec.Track) error {
 	if rule.VersionConstraint == "" {
 		return nil
 	}
-	ok, err := semverpick.Satisfies(pin.Current, rule.VersionConstraint)
+	ok, err := semverpick.Satisfies(strings.TrimPrefix(pin.Current, pin.prefix), rule.VersionConstraint)
 	if err != nil {
 		return fmt.Errorf("%s: %s: %w", entry.Name, rule.Image, err)
 	}
@@ -105,18 +109,30 @@ func validateTrackPin(entry spec.Entry, i int, rule spec.Track) error {
 }
 
 // validateLockstep checks that every member of the entry's lockstep group
-// pins the entry's version. A half-bumped pair must not ship.
+// pins the entry's version, compared without tag prefixes. A half-bumped
+// pair must not ship.
 func (e *Engine) validateLockstep(entry spec.Entry) error {
 	group := entry.Lockstep()
 	if group == "" {
 		return nil
+	}
+	release, err := entry.Release()
+	if err != nil {
+		return fmt.Errorf("%s: %w", entry.Name, err)
 	}
 	entries, err := e.Entries()
 	if err != nil {
 		return err
 	}
 	for _, other := range entries {
-		if other.Lockstep() == group && other.Version() != entry.Version() {
+		if other.Lockstep() != group {
+			continue
+		}
+		otherRelease, err := other.Release()
+		if err != nil {
+			return fmt.Errorf("%s: lockstep group %s: %s: %w", entry.Name, group, other.Name, err)
+		}
+		if otherRelease != release {
 			return fmt.Errorf("%s: lockstep group %s diverged: %s pins %s, %s pins %s",
 				entry.Name, group, entry.Name, entry.Version(), other.Name, other.Version())
 		}
@@ -133,6 +149,16 @@ func (e *Engine) upgrade(ctx context.Context, entry spec.Entry, target string, p
 		return nil, err
 	}
 
+	if target != "" {
+		target = entry.Pin(target)
+		if prefix := entry.TagPrefix(); prefix != "" {
+			// Refuse before the splice: a tag of another variant would
+			// otherwise land in the manifest behind this prefix.
+			if _, err := spec.ReleaseOf(target, prefix); err != nil {
+				return nil, fmt.Errorf("%s: %w", entry.Name, err)
+			}
+		}
+	}
 	if target != "" && target != entry.Version() {
 		if err := e.SetVersion(entry, target); err != nil {
 			return nil, err

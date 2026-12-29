@@ -322,7 +322,7 @@ completions/        GENERATED shell completions. They are committed so the Homeb
     holds the shared `Config.Resolve` and the one `scan` block: config defaults, the per-entry `ScanOverride`, and
     `EffectiveScanPolicy`, which resolves entry, then config, then the built-in default.
   - `imageref`: parses, rewrites and glob-matches image references as strings.
-  - `semverpick`: version constraints and cooldown walks.
+  - `semverpick`: version constraints, tag prefixes and cooldown walks.
   - `yamledit`: comment-preserving edits that splice bytes and never re-encode.
   - `helmchart`: pull, extract, tree diff and push.
   - `render`: a byte-stable equivalent of `helm template`. The helm SDK is pinned and upgraded only on purpose,

@@ -95,6 +95,7 @@ chart:
   name: cert-manager
   version: "v1.21.2" # the pin; upgrade splices it
   versionConstraint: ">=1.18.0 <2.0.0" # what upgrade may pick
+  # tagPrefix: chart-                  # text before the version in upstream tags; see "Tags with a prefix"
   # lockstep: flux                     # bump together with every entry naming the same group
   verifyUpstream:
     provider: none # the chart artifact carries no signature: a documented gap
@@ -118,6 +119,7 @@ scan:
     generate: true # upgrade transcribes blocking findings into security/allowlist.yaml
 publish:
   chartRepo: charts/cert-manager # default <chartNamespace>/<name>
+  # stripTagPrefix: true         # publish without chart.tagPrefix
 ```
 
 The pin must match the version in the chart's own `Chart.yaml`, character for character. `sync` publishes the chart
@@ -261,6 +263,7 @@ artifact:
   ref: ghcr.io/acme/runner-bundle # the repository, no tag
   version: "1.8.0" # the pinned tag
   versionConstraint: ">=1.0.0 <2.0.0"
+  # tagPrefix: distroless-           # text before the version in upstream tags; see "Tags with a prefix"
   # cooldownDays: 7                  # soak for version picks (default mirror.update.cooldownDays)
   verifyUpstream:
     provider: cosign-keyless
@@ -269,10 +272,65 @@ scan:
   enabled: auto # scan only if the artifact is a runnable image
 publish:
   repo: artifacts/ghcr.io/acme/runner-bundle # default <artifactNamespace>/<canonical source path>
+  # stripTagPrefix: true                     # publish without artifact.tagPrefix
 ```
 
 Under `scan.enabled: auto` an artifact is scanned only when it is a runnable image. Its `failOn`, `ignoreUnfixed` and
 `allowlist` work the same way as a chart's.
+
+## Tags with a prefix
+
+Some publishers put fixed text before the version, usually to name a variant: `docker.io/envoyproxy/envoy` tags
+`v1.40.2`, `distroless-v1.40.2` and `contrib-v1.40.2`. Such a tag is not a semantic version, so patchy needs to know
+where the version starts. A tag prefix tells it. patchy then:
+
+- compares versions and checks `versionConstraint` without the prefix;
+- picks only from tags that carry the prefix, so a `distroless-` pin never moves to another variant;
+- keeps the full upstream tag in the pin, the lock and the values file, which is also what Renovate sees.
+
+The prefix is matched literally. There is no setting for text after the version, because semantic versions already use
+that place for pre-releases and build metadata. patchy picks neither.
+
+**An artifact or a chart** sets `tagPrefix` next to its `version`:
+
+```yaml
+artifact:
+  ref: docker.io/envoyproxy/envoy
+  version: "distroless-v1.40.2" # the full upstream tag
+  tagPrefix: distroless-
+  versionConstraint: ">=1.40.2 <2.0.0"
+publish:
+  stripTagPrefix: true # publish as v1.40.2; leave it out to publish as distroless-v1.40.2
+```
+
+`patchy mirror add` writes both with `--tag-prefix distroless-` and `--strip-tag-prefix`.
+
+A chart must be published under the version in its own `Chart.yaml`, or `helm push` rejects it. So a chart whose tag has
+text that its version lacks (`chart-1.4.0` for version `1.4.0`) needs `publish.stripTagPrefix: true`. `upgrade` and
+`validate` fail when the two do not match.
+
+**A chart's images** use `images.tagPrefixes` rules. They cover every image the chart locks: discovered, `extra` and
+tracked.
+
+```yaml
+images:
+  tagPrefixes:
+    - match: "docker.io/envoyproxy/envoy:*" # path glob over canonical source references, as in verifyUpstream
+      prefix: distroless-
+      strip: true # publish without the prefix (default: false)
+  track:
+    - image: docker.io/envoyproxy/envoy
+      valuesPath: .image # docker.io/envoyproxy/envoy:distroless-v1.40.2
+```
+
+A rule applies when `match` matches and the tag is the prefix followed by a version. The first rule that applies wins.
+Other tags of the same repository, such as `v1.40.2` or `distroless-dev`, are left alone. `strip` changes only the
+published tag. The rendered manifests still name the upstream one, so the values you deploy with must use the stripped
+tag.
+
+Stripping can make two variants claim one mirror tag, for example `distroless-v1.40.2` and `v1.40.2` of the same
+repository. `upgrade` fails when that happens within a chart, and `lint` fails when another entry's lock already
+publishes a different image to the tag. Keep the prefix on one of them, or give an artifact its own `publish.repo`.
 
 ## Lockstep groups
 
@@ -280,6 +338,9 @@ Charts released together upstream, such as an operator and its CRD chart, must n
 Give them the same `chart.lockstep` (or `artifact.lockstep`) value. `upgrade` then targets the lowest of the members'
 newest satisfying versions. The bump waits until upstream has published every member, so a half-mirrored release never
 merges. `--group` selects a whole group: `patchy mirror upgrade --group flux --to 0.57.0`.
+
+Members are compared without their [tag prefix](#tags-with-a-prefix), and the group's target is the version alone. Each
+member adds its own prefix, so one `--to` works for the whole group.
 
 ## The lifecycle
 
@@ -311,8 +372,9 @@ never reads the clock, its byte comparison gives the same result for a commit an
 - **scan**: scan the locked images and, with kubescape enabled, the rendered manifests. See
   [Scanning and allowlists](scanning.md).
 - **lint**: check the rules that a schema-valid file can still break. Every source passes the
-  [source policy](source-policy.md), every image has a provenance rule, and tracked images resolve. `oci://` references
-  stay inside the mirror, and every allowlist entry has a statement and an expiry date within the allowed window.
+  [source policy](source-policy.md), every image has a provenance rule, and tracked images resolve. A tag prefix fits
+  its pin, and no two entries publish different images to one tag. `oci://` references stay inside the mirror, and every
+  allowlist entry has a statement and an expiry date within the allowed window.
 
 `sync` re-pulls each upstream chart and fails loudly if upstream changed a released version (digest against the lock,
 tree against the committed `vendor/`). Then, for each registry, it:

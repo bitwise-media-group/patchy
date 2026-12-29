@@ -37,6 +37,9 @@ func newMirrorUpgradeCmd(opts *Options, f *mirrorFlags) *cobra.Command {
 			"Entries in the same lockstep group move together. The group's target is the\n" +
 			"lowest of the members' newest satisfying versions, so the bump waits until\n" +
 			"upstream has published every member's tag.\n\n" +
+			"An entry with a tagPrefix compares versions without it and considers only tags\n" +
+			"that carry it. --to accepts the full tag or the version alone, so one --to\n" +
+			"works for a group whose members use different prefixes.\n\n" +
 			"--check reports the plan as data without changing the tree. It exits 0 with an\n" +
 			"empty groups list when everything is current. patchy never commits: the\n" +
 			"calling pipeline turns the changed tree into branches and PRs.\n\n" +

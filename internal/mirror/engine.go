@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -152,8 +153,9 @@ func (e *Engine) SelectRegistries(names []string) ([]spec.Registry, error) {
 }
 
 // imageTarget computes one registry's mirror target for a canonical source
-// reference: <registry>/<imageNamespace>/<source repo path>:<tag>.
-func imageTarget(reg spec.Registry, source string) (string, error) {
+// reference: <registry>/<imageNamespace>/<source repo path>:<tag>. The tag
+// is the upstream one, without its prefix when a stripping rule applies.
+func imageTarget(reg spec.Registry, source string, rule spec.TagPrefixRule) (string, error) {
 	ref, err := imageref.Parse(source)
 	if err != nil {
 		return "", err
@@ -161,6 +163,9 @@ func imageTarget(reg spec.Registry, source string) (string, error) {
 	tag := ref.Tag
 	if tag == "" {
 		tag = "latest"
+	}
+	if rule.Strip {
+		tag = strings.TrimPrefix(tag, rule.Prefix)
 	}
 	return fmt.Sprintf("%s/%s/%s:%s", reg.URL, reg.ImageNamespace, ref.Repository, tag), nil
 }

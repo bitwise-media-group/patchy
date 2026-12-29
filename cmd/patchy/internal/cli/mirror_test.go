@@ -12,6 +12,7 @@ import (
 
 	"github.com/bitwise-media-group/patchy/internal/mirror"
 	"github.com/bitwise-media-group/patchy/internal/mirror/scan"
+	"github.com/bitwise-media-group/patchy/internal/mirror/spec"
 )
 
 // writeMirrorStore scaffolds a minimal store in the working directory.
@@ -301,6 +302,42 @@ func TestMirrorAddScaffoldsArtifact(t *testing.T) {
 	if _, err := execDev(t, "mirror", "add", "bundle",
 		"--url", "ghcr.example.com/org/bundle", "--type", "artifact", "--version", "1.2.3"); err == nil {
 		t.Error("want already-exists error")
+	}
+}
+
+// TestMirrorAddTagPrefixVersion pins --version beside --tag-prefix: the
+// full tag or the version alone, and never a tag of another variant.
+func TestMirrorAddTagPrefixVersion(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeMirrorStore(t)
+	add := func(name string, args ...string) error {
+		_, err := execDev(t, append([]string{"mirror", "add", name,
+			"--url", "ghcr.example.com/org/envoy", "--type", "artifact"}, args...)...)
+		return err
+	}
+	for name, version := range map[string]string{"full": "distroless-v1.40.2", "bare": "v1.40.2"} {
+		if err := add(name, "--tag-prefix", "distroless-", "--version", version); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		am, err := spec.LoadArtifactManifest(filepath.Join("artifacts", name, "manifest.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if am.Artifact.Version != "distroless-v1.40.2" || am.Publish.StripTagPrefix {
+			t.Errorf("%s: manifest = %+v, publish %+v", name, am.Artifact, am.Publish)
+		}
+	}
+	for name, tt := range map[string]struct {
+		args []string
+		want string
+	}{
+		"other variant": {[]string{"--tag-prefix", "distroless-", "--version", "contrib-v1.40.2"}, "not a semantic version"},
+		"no prefix":     {[]string{"--version", "distroless-v1.40.2"}, "pass --tag-prefix"},
+		"strip alone":   {[]string{"--version", "1.2.3", "--strip-tag-prefix"}, "needs --tag-prefix"},
+	} {
+		if err := add("rejected", tt.args...); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: error = %v, want %q", name, err, tt.want)
+		}
 	}
 }
 

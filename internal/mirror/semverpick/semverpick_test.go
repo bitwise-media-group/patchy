@@ -22,6 +22,21 @@ func TestReleases(t *testing.T) {
 	}
 }
 
+func TestTrimPrefix(t *testing.T) {
+	in := []string{"v1.40.2", "distroless-v1.40.2", "contrib-v1.41.0", "distroless-dev", "distroless-v1.41.0-rc.1"}
+	tests := []struct{ prefix, want string }{
+		{"distroless-", "v1.40.2"},
+		{"distroless-v", "1.40.2"},
+		{"", "v1.40.2"},
+		{"slim-", ""},
+	}
+	for _, tt := range tests {
+		if got := strings.Join(Releases(TrimPrefix(in, tt.prefix)), ","); got != tt.want {
+			t.Errorf("releases behind %q = %q, want %q", tt.prefix, got, tt.want)
+		}
+	}
+}
+
 func TestDefaultConstraint(t *testing.T) {
 	for pin, want := range map[string]string{
 		"v2.44.0": ">=2.44.0 <3.0.0",

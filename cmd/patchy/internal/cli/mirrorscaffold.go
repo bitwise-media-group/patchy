@@ -116,16 +116,19 @@ mirror:
 }
 
 // scaffoldChartManifest writes a new chart entry's manifest.
-func scaffoldChartManifest(name, repo, chartName, version, constraint, lockstep string) []byte {
+func scaffoldChartManifest(name, repo, chartName, version, constraint string, a addSpec) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "apiVersion: mirror.patchy.bitwisemedia.uk/v1alpha1\nkind: Chart\nname: %s\n", name)
 	b.WriteString("chart:\n")
 	fmt.Fprintf(&b, "  repo: %s\n", repo)
 	fmt.Fprintf(&b, "  name: %s\n", chartName)
-	if lockstep != "" {
-		fmt.Fprintf(&b, "  lockstep: %s\n", lockstep)
+	if a.lockstep != "" {
+		fmt.Fprintf(&b, "  lockstep: %s\n", a.lockstep)
 	}
 	fmt.Fprintf(&b, "  version: %q\n", version)
+	if a.tagPrefix != "" {
+		fmt.Fprintf(&b, "  tagPrefix: %q\n", a.tagPrefix)
+	}
 	fmt.Fprintf(&b, "  versionConstraint: %q\n", constraint)
 	b.WriteString(`  # Declare the chart's upstream provenance; provider: none documents a
   # verification gap rather than hiding it.
@@ -144,8 +147,9 @@ images:
   verifyUpstream:
     - match: "**"
       provider: none
-# publish:
-#   # Override the default publish path (<chartNamespace>/<name>), applied
+`)
+	b.WriteString(scaffoldPublish(a.stripTagPrefix))
+	b.WriteString(`#   # Override the default publish path (<chartNamespace>/<name>), applied
 #   # under every registry URL.
 #   chartRepo: charts/example
 `)
@@ -153,15 +157,18 @@ images:
 }
 
 // scaffoldArtifactManifest writes a new artifact entry's manifest.
-func scaffoldArtifactManifest(name, ref, version, constraint, lockstep string) []byte {
+func scaffoldArtifactManifest(name, ref, version, constraint string, a addSpec) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "apiVersion: mirror.patchy.bitwisemedia.uk/v1alpha1\nkind: Artifact\nname: %s\n", name)
 	b.WriteString("artifact:\n")
 	fmt.Fprintf(&b, "  ref: %s\n", ref)
-	if lockstep != "" {
-		fmt.Fprintf(&b, "  lockstep: %s\n", lockstep)
+	if a.lockstep != "" {
+		fmt.Fprintf(&b, "  lockstep: %s\n", a.lockstep)
 	}
 	fmt.Fprintf(&b, "  version: %q\n", version)
+	if a.tagPrefix != "" {
+		fmt.Fprintf(&b, "  tagPrefix: %q\n", a.tagPrefix)
+	}
 	fmt.Fprintf(&b, "  versionConstraint: %q\n", constraint)
 	b.WriteString(`  # Declare the artifact's upstream provenance; provider: none documents
   # a verification gap rather than hiding it.
@@ -175,10 +182,20 @@ scan:
   # allowlist:
   #   generate: true            # regenerate security/allowlist.yaml on upgrade
   #   maxDays: 30
-# publish:
-#   # Override the default publish path (<artifactNamespace>/<ref>), applied
+`)
+	b.WriteString(scaffoldPublish(a.stripTagPrefix))
+	b.WriteString(`#   # Override the default publish path (<artifactNamespace>/<ref>), applied
 #   # under every registry URL.
 #   repo: artifacts/example.com/org/thing
 `)
 	return []byte(b.String())
+}
+
+// scaffoldPublish opens the publish block: real when the entry strips its
+// tag prefix, otherwise commented out like the options below it.
+func scaffoldPublish(stripTagPrefix bool) string {
+	if stripTagPrefix {
+		return "publish:\n  stripTagPrefix: true\n"
+	}
+	return "# publish:\n"
 }

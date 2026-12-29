@@ -47,8 +47,9 @@ func (e *Engine) checkTrack(ctx context.Context, entry spec.Entry, i int, rule s
 		// No explicit range: follow the pin's own release train. The pin
 		// starts at the chart's default tag, so the derived range is the
 		// major that default declared support for.
-		if constraint, err = semverpick.DefaultConstraint(plan.Current); err != nil {
-			return TrackPlan{}, fmt.Errorf("%s: images.track[%d]: derive constraint (set versionConstraint explicitly): %w",
+		if constraint, err = semverpick.DefaultConstraint(strings.TrimPrefix(plan.Current, plan.prefix)); err != nil {
+			return TrackPlan{}, fmt.Errorf("%s: images.track[%d]: derive constraint "+
+				"(set versionConstraint explicitly, or an images.tagPrefixes rule for a prefixed tag): %w",
 				entry.Name, i, err)
 		}
 		e.notef(entry.Name, "track", "%s: derived constraint %q from the pinned tag", rule.Image, constraint)
@@ -63,7 +64,7 @@ func (e *Engine) checkTrack(ctx context.Context, entry spec.Entry, i int, rule s
 		return TrackPlan{}, fmt.Errorf("%s: %w", entry.Name, err)
 	}
 	e.notef(entry.Name, "track", "%s: picking newest tag past the %dd cooldown", rule.Image, cooldownDays)
-	selected, err := e.cooldownPick(ctx, entry.Name, rule.Image, candidates, constraint, cooldownDays)
+	selected, err := e.cooldownPick(ctx, entry.Name, rule.Image, plan.prefix, candidates, constraint, cooldownDays)
 	if err != nil {
 		return TrackPlan{}, fmt.Errorf("%s: %s: %w", entry.Name, rule.Image, err)
 	}
@@ -117,6 +118,7 @@ func trackPin(entry spec.Entry, i int, rule spec.Track) (TrackPlan, error) {
 		Current:    current,
 		Selected:   current,
 		TagOnly:    tagOnly,
+		prefix:     entry.Chart.Images.TagPrefixRule(imageref.Normalize(rule.Image) + ":" + current).Prefix,
 	}, nil
 }
 

@@ -194,7 +194,7 @@ func (e *Engine) syncChart(ctx context.Context, entry spec.Entry, regs []spec.Re
 func (e *Engine) syncChartToRegistry(ctx context.Context, entry spec.Entry, reg spec.Registry,
 	tgz []byte, dryRun bool, verifyUpstream func() error) (SyncRecord, error) {
 	m := entry.Chart
-	target := fmt.Sprintf("%s/%s:%s", reg.URL, chartRepo(reg, entry), m.Chart.Version)
+	target := fmt.Sprintf("%s/%s:%s", reg.URL, chartRepo(reg, entry), entry.PublishTag())
 	rec := SyncRecord{Registry: reg.Name, Ref: target}
 	digest, exists, err := e.reg.Exists(ctx, target)
 	if err != nil {

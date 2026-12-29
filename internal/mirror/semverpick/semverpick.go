@@ -39,6 +39,29 @@ func Releases(candidates []string) []string {
 	return out
 }
 
+// TrimPrefix keeps the candidates that start with prefix and returns them
+// without it, so the version inside a tag such as distroless-v1.40.2 can be
+// compared. Tags of other variants of the same repository (v1.40.2,
+// contrib-v1.40.2) are dropped. An empty prefix returns candidates as is.
+func TrimPrefix(candidates []string, prefix string) []string {
+	if prefix == "" {
+		return candidates
+	}
+	var out []string
+	for _, c := range candidates {
+		if rest, ok := strings.CutPrefix(c, prefix); ok {
+			out = append(out, rest)
+		}
+	}
+	return out
+}
+
+// IsVersion reports whether s parses as a semantic version.
+func IsVersion(s string) bool {
+	_, err := semver.NewVersion(s)
+	return err == nil
+}
+
 // Satisfies reports whether version (a release, optionally v-prefixed)
 // satisfies constraint. An empty constraint admits everything.
 func Satisfies(version, constraint string) (bool, error) {

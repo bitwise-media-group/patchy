@@ -31,6 +31,8 @@ func newMirrorAddCmd(opts *Options, f *mirrorFlags) *cobra.Command {
 		version    string
 		constraint string
 		lockstep   string
+		tagPrefix  string
+		strip      bool
 	)
 	cmd := &cobra.Command{
 		Use:   "add [name]",
@@ -40,6 +42,9 @@ func newMirrorAddCmd(opts *Options, f *mirrorFlags) *cobra.Command {
 			"chart repository, or a bare artifact reference). It pins the newest stable\n" +
 			"version, sets the constraint to stay within that major version, and writes a\n" +
 			"starter manifest.yaml.\n\n" +
+			"--tag-prefix is for tags with fixed text before the version, such as\n" +
+			"distroless-v1.40.2. Only tags that carry the prefix are considered, and\n" +
+			"versions compare without it. --strip-tag-prefix publishes without the prefix.\n\n" +
 			"The name defaults to the URL's last path segment. When the working directory\n" +
 			"has no patchy config yet, add also writes a starter patchy.yaml with\n" +
 			"commented defaults (registries, signing, scan, mirror and a build example).\n" +
@@ -48,11 +53,15 @@ func newMirrorAddCmd(opts *Options, f *mirrorFlags) *cobra.Command {
 		Example: "  patchy mirror add --url oci://ghcr.io/open-telemetry/" +
 			"opentelemetry-helm-charts/opentelemetry-collector\n" +
 			"  patchy mirror add dex --url https://charts.dexidp.io\n" +
-			"  patchy mirror add runner-bundle --url ghcr.io/example/bundle --type artifact",
+			"  patchy mirror add runner-bundle --url ghcr.io/example/bundle --type artifact\n" +
+			"  patchy mirror add envoy --url docker.io/envoyproxy/envoy --tag-prefix distroless-",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if url == "" {
 				return errUsage(errors.New("--url is required"))
+			}
+			if strip && tagPrefix == "" {
+				return errUsage(errors.New("--strip-tag-prefix needs --tag-prefix"))
 			}
 			name := ""
 			if len(args) == 1 {
@@ -61,6 +70,7 @@ func newMirrorAddCmd(opts *Options, f *mirrorFlags) *cobra.Command {
 			return runMirrorAdd(cmd.Context(), cmd, opts, f, addSpec{
 				name: name, url: url, entryType: entryType,
 				version: version, constraint: constraint, lockstep: lockstep,
+				tagPrefix: tagPrefix, stripTagPrefix: strip,
 			})
 		},
 	}
@@ -70,13 +80,18 @@ func newMirrorAddCmd(opts *Options, f *mirrorFlags) *cobra.Command {
 	fl.StringVar(&version, "version", "", "pin this version instead of the newest stable")
 	fl.StringVar(&constraint, "constraint", "", "version constraint (default: stay within the pinned major)")
 	fl.StringVar(&lockstep, "lockstep", "", "lockstep group this entry bumps with")
+	fl.StringVar(&tagPrefix, "tag-prefix", "", "fixed text before the version in upstream tags (e.g. distroless-)")
+	fl.BoolVar(&strip, "strip-tag-prefix", false, "publish without the tag prefix")
+	_ = cmd.RegisterFlagCompletionFunc("tag-prefix", noFileCompletion)
 	_ = cmd.RegisterFlagCompletionFunc("type", fixedCompletion([]string{"chart", "artifact"}))
 	return cmd
 }
 
 // addSpec carries one add invocation.
 type addSpec struct {
-	name, url, entryType, version, constraint, lockstep string
+	name, url, entryType, version, constraint, lockstep, tagPrefix string
+
+	stripTagPrefix bool
 }
 
 // runMirrorAdd detects, pins and scaffolds.
@@ -111,20 +126,9 @@ func runMirrorAdd(ctx context.Context, cmd *cobra.Command, opts *Options, f *mir
 		}
 	}
 
-	version := a.version
-	if version == "" {
-		version, err = newestStable(ctx, kind, chartRepo, chartName, artifactRef)
-		if err != nil {
-			return err
-		}
-		notef(opts.ErrOut, "patchy: pinning newest stable version %s\n", version)
-	}
-	constraint := a.constraint
-	if constraint == "" {
-		constraint, err = stayInMajor(version)
-		if err != nil {
-			return err
-		}
+	version, constraint, err := resolveAddPin(ctx, opts, a, kind, chartRepo, chartName, artifactRef)
+	if err != nil {
+		return err
 	}
 
 	dir := filepath.Join(root, "charts", name)
@@ -139,7 +143,7 @@ func runMirrorAdd(ctx context.Context, cmd *cobra.Command, opts *Options, f *mir
 	}
 	var manifest []byte
 	if kind == spec.KindChart {
-		manifest = scaffoldChartManifest(name, chartRepo, chartName, version, constraint, a.lockstep)
+		manifest = scaffoldChartManifest(name, chartRepo, chartName, version, constraint, a)
 		if err := os.MkdirAll(filepath.Join(dir, "values"), 0o755); err != nil {
 			return err
 		}
@@ -149,7 +153,7 @@ func runMirrorAdd(ctx context.Context, cmd *cobra.Command, opts *Options, f *mir
 			return err
 		}
 	} else {
-		manifest = scaffoldArtifactManifest(name, artifactRef, version, constraint, a.lockstep)
+		manifest = scaffoldArtifactManifest(name, artifactRef, version, constraint, a)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "manifest.yaml"), manifest, 0o644); err != nil {
 		return err
@@ -159,6 +163,35 @@ func runMirrorAdd(ctx context.Context, cmd *cobra.Command, opts *Options, f *mir
 		"then run: patchy mirror upgrade %s\n", name)
 	_, _ = fmt.Fprintln(opts.Out, name)
 	return nil
+}
+
+// resolveAddPin returns the tag to pin (--version, or the newest stable one)
+// and the constraint to write beside it.
+func resolveAddPin(ctx context.Context, opts *Options, a addSpec,
+	kind, chartRepo, chartName, artifactRef string) (version, constraint string, err error) {
+	version = a.version
+	if version == "" {
+		version, err = newestStable(ctx, kind, chartRepo, chartName, artifactRef, a.tagPrefix)
+		if err != nil {
+			return "", "", err
+		}
+		notef(opts.ErrOut, "patchy: pinning newest stable version %s\n", version)
+	}
+	release := version
+	if a.tagPrefix != "" {
+		// --version may name the full tag or the version alone.
+		if !strings.HasPrefix(version, a.tagPrefix) {
+			version = a.tagPrefix + version
+		}
+		if release, err = spec.ReleaseOf(version, a.tagPrefix); err != nil {
+			return "", "", err
+		}
+	}
+	if a.constraint != "" {
+		return version, a.constraint, nil
+	}
+	constraint, err = stayInMajor(release)
+	return version, constraint, err
 }
 
 // mirrorRootOrInit resolves the store root, first scaffolding patchy.yaml in
@@ -206,7 +239,7 @@ func detectAddTarget(ctx context.Context, a addSpec) (kind, chartRepo, chartName
 		case "artifact":
 			return spec.KindArtifact, "", "", path, nil
 		case "":
-			isChart, err := ociPathIsChart(ctx, path)
+			isChart, err := ociPathIsChart(ctx, path, a.tagPrefix)
 			if err != nil {
 				return "", "", "", "", err
 			}
@@ -227,25 +260,34 @@ func detectAddTarget(ctx context.Context, a addSpec) (kind, chartRepo, chartName
 }
 
 // ociPathIsChart probes the newest release tag's config media type.
-func ociPathIsChart(ctx context.Context, path string) (bool, error) {
+func ociPathIsChart(ctx context.Context, path, tagPrefix string) (bool, error) {
 	reg := ocireg.New(nil)
 	tags, err := reg.Tags(ctx, path)
 	if err != nil {
 		return false, fmt.Errorf("cannot detect what %s is (pass --type): %w", path, err)
 	}
-	releases := semverpick.Releases(tags)
+	releases := semverpick.Releases(semverpick.TrimPrefix(tags, tagPrefix))
 	if len(releases) == 0 {
-		return false, fmt.Errorf("%s has no release tags; pass --type and --version", path)
+		return false, fmt.Errorf("%s has no release tags%s; pass --type and --version", path, withPrefix(tagPrefix))
 	}
-	mt, err := reg.ConfigMediaType(ctx, path+":"+releases[0])
+	mt, err := reg.ConfigMediaType(ctx, path+":"+tagPrefix+releases[0])
 	if err != nil {
 		return false, fmt.Errorf("cannot detect what %s is (pass --type): %w", path, err)
 	}
 	return mt == helmchart.ChartConfigMediaType, nil
 }
 
-// newestStable resolves the newest release version of the target.
-func newestStable(ctx context.Context, kind, chartRepo, chartName, artifactRef string) (string, error) {
+// withPrefix qualifies a no-tags error when a tag prefix narrowed the search.
+func withPrefix(tagPrefix string) string {
+	if tagPrefix == "" {
+		return ""
+	}
+	return fmt.Sprintf(" with the prefix %q", tagPrefix)
+}
+
+// newestStable resolves the target's newest release tag among those that
+// carry tagPrefix.
+func newestStable(ctx context.Context, kind, chartRepo, chartName, artifactRef, tagPrefix string) (string, error) {
 	var candidates []string
 	var err error
 	switch {
@@ -260,18 +302,19 @@ func newestStable(ctx context.Context, kind, chartRepo, chartName, artifactRef s
 	if err != nil {
 		return "", err
 	}
-	releases := semverpick.Releases(candidates)
+	releases := semverpick.Releases(semverpick.TrimPrefix(candidates, tagPrefix))
 	if len(releases) == 0 {
-		return "", errors.New("no stable versions found; pass --version")
+		return "", fmt.Errorf("no stable versions found%s; pass --version", withPrefix(tagPrefix))
 	}
-	return releases[0], nil
+	return tagPrefix + releases[0], nil
 }
 
 // stayInMajor derives the default constraint from the pinned version.
 func stayInMajor(version string) (string, error) {
 	v, err := semver.NewVersion(version)
 	if err != nil {
-		return "", fmt.Errorf("parse version %q: %w", version, err)
+		return "", fmt.Errorf("parse version %q (pass --tag-prefix if the tag has text before its version): %w",
+			version, err)
 	}
 	return fmt.Sprintf(">=%s <%d.0.0", strings.TrimPrefix(version, "v"), v.Major()+1), nil
 }

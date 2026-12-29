@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,6 +36,10 @@ func (e *Engine) Lint(entry spec.Entry) ([]string, error) {
 		e.lintChart(entry, fail)
 	} else {
 		e.lintArtifact(entry, fail)
+	}
+	lintTagPrefix(entry, fail)
+	if err := e.lintTargetCollisions(entry, fail); err != nil {
+		return nil, err
 	}
 	e.lintSourcePolicy(entry, fail)
 	policy := e.lintScan(entry, fail)
@@ -115,8 +121,91 @@ func (e *Engine) lintChart(entry spec.Entry, fail func(string, ...any)) {
 		}
 	}
 
+	lintTagPrefixRules(m.Images.TagPrefixes, fail)
 	lintImageVerifyRules(m.Images.VerifyUpstream, fail)
 	e.lintOCIRefs(entry, fail)
+}
+
+// lintTagPrefix checks that the entry's own tag prefix fits its pin.
+func lintTagPrefix(entry spec.Entry, fail func(string, ...any)) {
+	if entry.TagPrefix() == "" {
+		if entry.StripsTagPrefix() {
+			fail("publish.stripTagPrefix needs a tagPrefix to strip")
+		}
+		return
+	}
+	if _, err := entry.Release(); err != nil {
+		fail("%v", err)
+	}
+}
+
+// lintTagPrefixRules checks that every images.tagPrefixes rule can apply.
+func lintTagPrefixRules(rules []spec.TagPrefixRule, fail func(string, ...any)) {
+	for i, rule := range rules {
+		prefix := fmt.Sprintf("images.tagPrefixes[%d]", i)
+		switch rule.Match {
+		case "":
+			fail("%s missing match pattern", prefix)
+		case "*":
+			fail("%s match \"*\" matches a single path segment and so no image; use \"**\" for a catch-all", prefix)
+		}
+		if rule.Prefix == "" {
+			fail("%s missing prefix", prefix)
+		}
+	}
+}
+
+// lintTargetCollisions checks the entry's committed publish targets against
+// every other entry's: two upstream tags must not share one mirror tag. It
+// reads only lock files, so another entry's broken manifest does not fail
+// this one, and it leaves unreadable locks to the regen stage.
+func (e *Engine) lintTargetCollisions(entry spec.Entry, fail func(string, ...any)) error {
+	own := map[string]spec.LockImage{}
+	for _, img := range lockedTargets(entry.LockPath()) {
+		for _, target := range img.Targets {
+			own[target] = img
+		}
+	}
+	if len(own) == 0 {
+		return nil
+	}
+	locks, err := spec.LockPaths(e.root)
+	if err != nil {
+		return err
+	}
+	for _, path := range locks {
+		if path == entry.LockPath() {
+			continue
+		}
+		for _, img := range lockedTargets(path) {
+			for _, name := range slices.Sorted(maps.Keys(img.Targets)) {
+				target := img.Targets[name]
+				if mine, ok := own[target]; ok && collide(mine, img) {
+					fail("%s publishes to %s, which entry %s uses for %s; keep the tag prefix or publish to another repository",
+						mine.Source, target, filepath.Base(filepath.Dir(path)), img.Source)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// lockedTargets lists what a chart or artifact lock publishes by digest, or
+// nothing when the lock is missing or unreadable.
+func lockedTargets(path string) []spec.LockImage {
+	if filepath.Base(path) == spec.ArtifactLockFile {
+		lock, err := spec.LoadArtifactLock(path)
+		if err != nil {
+			return nil
+		}
+		a := lock.Artifact
+		return []spec.LockImage{{Source: a.Ref + ":" + a.Version, Digest: a.Digest, Targets: a.Targets}}
+	}
+	lock, err := spec.LoadImagesLock(path)
+	if err != nil {
+		return nil
+	}
+	return lock.Images
 }
 
 // lintImageVerifyRules checks that every locked image is coverable: at

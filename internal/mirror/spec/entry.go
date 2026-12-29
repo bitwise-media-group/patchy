@@ -54,9 +54,29 @@ func (e Entry) ManifestPath() string { return filepath.Join(e.Dir, "manifest.yam
 // lock.yaml for artifacts.
 func (e Entry) LockPath() string {
 	if e.Kind == KindChart {
-		return filepath.Join(e.Dir, "images.lock.yaml")
+		return filepath.Join(e.Dir, imagesLockFile)
 	}
-	return filepath.Join(e.Dir, "lock.yaml")
+	return filepath.Join(e.Dir, ArtifactLockFile)
+}
+
+// ArtifactLockFile and imagesLockFile are the lock file names in an artifact
+// and a chart entry's directory.
+const (
+	ArtifactLockFile = "lock.yaml"
+	imagesLockFile   = "images.lock.yaml"
+)
+
+// LockPaths lists every committed lock file under root.
+func LockPaths(root string) ([]string, error) {
+	charts, err := filepath.Glob(filepath.Join(root, chartsDir, "*", imagesLockFile))
+	if err != nil {
+		return nil, err
+	}
+	artifacts, err := filepath.Glob(filepath.Join(root, artifactsDir, "*", ArtifactLockFile))
+	if err != nil {
+		return nil, err
+	}
+	return append(charts, artifacts...), nil
 }
 
 // The entry-kind directories under the mirror root.

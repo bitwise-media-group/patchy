@@ -41,6 +41,9 @@ type ChartSpec struct {
 	Lockstep string `yaml:"lockstep"`
 	// Version is the pinned upstream version; upgrade splices it.
 	Version string `yaml:"version"`
+	// TagPrefix is the fixed text before the semantic version in the
+	// upstream tag. Version keeps it; comparisons and picks do not see it.
+	TagPrefix string `yaml:"tagPrefix"`
 	// VersionConstraint bounds what upgrade may pick (default: none).
 	VersionConstraint string `yaml:"versionConstraint"`
 	// VerifyUpstream declares the chart's upstream provenance
@@ -93,11 +96,30 @@ type Images struct {
 	Extra []ExtraImage `yaml:"extra"`
 	// Exclude drops discovered references matching a path glob pattern.
 	Exclude []ExcludePattern `yaml:"exclude"`
+	// TagPrefixes separate the version from a prefixed image tag, for
+	// every image the chart locks. The first rule that applies wins.
+	TagPrefixes []TagPrefixRule `yaml:"tagPrefixes"`
 	// AllowEmpty accepts a chart that renders no images (CRD-only charts).
 	AllowEmpty bool `yaml:"allowEmpty"`
 	// VerifyUpstream rules gate every locked image: first match wins, and
 	// every image must match one (provider none documents a gap).
 	VerifyUpstream []ImageVerifyRule `yaml:"verifyUpstream"`
+}
+
+// TagPrefixRule names the fixed text before the semantic version in the tags
+// of the images it matches. It applies to an image when Match matches the
+// reference and its tag is Prefix followed by a semantic version, so a rule
+// never touches another variant or a moving tag of the same repository.
+type TagPrefixRule struct {
+	// Match is a path glob over canonical source references, as for
+	// images.verifyUpstream.
+	Match string `yaml:"match"`
+	// Prefix is cut from the tag before its version is compared. A tracked
+	// image is re-picked only from tags that carry it.
+	Prefix string `yaml:"prefix"`
+	// Strip publishes the image without the prefix (default: the upstream
+	// tag, unchanged).
+	Strip bool `yaml:"strip"`
 }
 
 // Track is one tracked image: the tag is machine-picked into a values file,
@@ -226,6 +248,10 @@ type ChartPublish struct {
 	// ChartRepo is the repository path applied under every registry URL
 	// (default <chartNamespace>/<name>).
 	ChartRepo string `yaml:"chartRepo"`
+	// StripTagPrefix publishes the chart without chart.tagPrefix. helm push
+	// requires the tag to equal the chart's own version, so a prefix that
+	// is not part of that version must be stripped.
+	StripTagPrefix bool `yaml:"stripTagPrefix"`
 }
 
 // ArtifactManifest is an artifacts/<name>/manifest.yaml: one mirrored OCI
@@ -249,6 +275,10 @@ type ArtifactSpec struct {
 	Ref string `yaml:"ref"`
 	// Version is the pinned tag; upgrade splices it.
 	Version string `yaml:"version"`
+	// TagPrefix is the fixed text before the semantic version in the tag
+	// ("distroless-" in distroless-v1.40.2). Version keeps it; comparisons
+	// see only the version, and picks consider only tags that carry it.
+	TagPrefix string `yaml:"tagPrefix"`
 	// VersionConstraint bounds what upgrade may pick.
 	VersionConstraint string `yaml:"versionConstraint"`
 	// CooldownDays applies the tracked-tag soak to version picks
@@ -265,6 +295,9 @@ type ArtifactPublish struct {
 	// Repo is the repository path applied under every registry URL
 	// (default <artifactNamespace>/<canonical source path>).
 	Repo string `yaml:"repo"`
+	// StripTagPrefix publishes the artifact without artifact.tagPrefix
+	// (default: the upstream tag, unchanged).
+	StripTagPrefix bool `yaml:"stripTagPrefix"`
 }
 
 // legacySigningHint annotates a strict-decode failure over the removed

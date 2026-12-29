@@ -8,9 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 
 	"golang.org/x/sync/errgroup"
 
@@ -150,7 +153,7 @@ func (e *Engine) regenerateChart(ctx context.Context, entry spec.Entry, destDir 
 	if err := e.enforcePolicy(entry.Name, "discover", imageSources(result.Images)...); err != nil {
 		return nil, err
 	}
-	images, err := e.resolveImages(ctx, entry.Name, result.Images, e.committedImageDigests(entry))
+	images, err := e.resolveImages(ctx, entry.Name, result.Images, m.Images, e.committedImageDigests(entry))
 	if err != nil {
 		return nil, err
 	}
@@ -166,33 +169,41 @@ func (e *Engine) regenerateChart(ctx context.Context, entry spec.Entry, destDir 
 	return facts, nil
 }
 
-// checkChartVersion fails unless the pin is spelled exactly as the
-// extracted chart's own Chart.yaml version. The mirror publishes the chart
-// tagged with the pin, and helm push (strict mode, enforced by registries
-// such as Artifact Registry) rejects a tag that differs from the chart
-// version. A "1.21.3" pin over a chart versioned "v1.21.3" would otherwise
-// pass every other gate and fail only at publish time.
+// checkChartVersion fails unless the publish tag (the pin, less a stripped
+// tag prefix) is spelled exactly as the extracted chart's own Chart.yaml
+// version. helm push (strict mode, enforced by registries such as Artifact
+// Registry) rejects a tag that differs from the chart version. A "1.21.3"
+// pin over a chart versioned "v1.21.3" would otherwise pass every other gate
+// and fail only at publish time.
 func checkChartVersion(entry spec.Entry, chartsDir string) error {
 	m := entry.Chart
 	got, err := helmchart.Version(chartsDir, m.Chart.Name)
 	if err != nil {
 		return fmt.Errorf("%s: %w", entry.Name, err)
 	}
-	if got != m.Chart.Version {
-		return fmt.Errorf(
-			"%s: chart.version %q does not match the chart's own version %q (Chart.yaml); "+
-				"pin %q so the published tag matches the chart, as helm push requires",
-			entry.Name, m.Chart.Version, got, got)
+	tag := entry.PublishTag()
+	if got == tag {
+		return nil
 	}
-	return nil
+	if prefix := entry.TagPrefix(); prefix != "" {
+		return fmt.Errorf(
+			"%s: chart.version %q would publish as %q, but the chart's own version is %q (Chart.yaml) and "+
+				"helm push requires the two to match; adjust chart.tagPrefix and publish.stripTagPrefix",
+			entry.Name, m.Chart.Version, tag, got)
+	}
+	return fmt.Errorf(
+		"%s: chart.version %q does not match the chart's own version %q (Chart.yaml); "+
+			"pin %q so the published tag matches the chart, as helm push requires",
+		entry.Name, m.Chart.Version, got, got)
 }
 
 // resolveImages digest-pins every discovered reference, concurrently but
 // deterministically (results sorted by source). A source already in the
 // committed lock (locked: source -> digest) keeps its locked digest instead
-// of re-resolving its tag; see resolveDigest.
+// of re-resolving its tag; see resolveDigest. rules decides which images
+// publish without their tag prefix.
 func (e *Engine) resolveImages(ctx context.Context, entryName string, sources []string,
-	locked map[string]string) ([]spec.LockImage, error) {
+	rules spec.Images, locked map[string]string) ([]spec.LockImage, error) {
 	images := make([]spec.LockImage, len(sources))
 	g, ctx := errgroup.WithContext(ctx)
 	g.SetLimit(e.workers)
@@ -202,9 +213,10 @@ func (e *Engine) resolveImages(ctx context.Context, entryName string, sources []
 			if err != nil {
 				return err
 			}
+			rule := rules.TagPrefixRule(source)
 			targets := make(map[string]string, len(e.global.Registries))
 			for _, reg := range e.global.Registries {
-				target, err := imageTarget(reg, source)
+				target, err := imageTarget(reg, source, rule)
 				if err != nil {
 					return fmt.Errorf("%s: %w", entryName, err)
 				}
@@ -218,7 +230,37 @@ func (e *Engine) resolveImages(ctx context.Context, entryName string, sources []
 		return nil, err
 	}
 	sort.Slice(images, func(i, j int) bool { return images[i].Source < images[j].Source })
+	if err := checkTargetCollisions(images); err != nil {
+		return nil, fmt.Errorf("%s: %w", entryName, err)
+	}
 	return images, nil
+}
+
+// collide reports whether two locked images at one mirror tag fight over it:
+// different upstream tags with different content, which a stripped prefix
+// makes possible (envoy:v1.40.2 beside envoy:distroless-v1.40.2). Sync would
+// move the tag back and forth between them. One upstream tag locked at two
+// digests is upstream drift, not a collision.
+func collide(a, b spec.LockImage) bool {
+	aTag, _, _ := strings.Cut(a.Source, "@")
+	bTag, _, _ := strings.Cut(b.Source, "@")
+	return aTag != bTag && a.Digest != b.Digest
+}
+
+// checkTargetCollisions fails when two of an entry's images collide.
+func checkTargetCollisions(images []spec.LockImage) error {
+	byTarget := map[string]spec.LockImage{}
+	for _, img := range images {
+		for _, name := range slices.Sorted(maps.Keys(img.Targets)) {
+			target := img.Targets[name]
+			if other, ok := byTarget[target]; ok && collide(other, img) {
+				return fmt.Errorf("%s and %s would both publish to %s; "+
+					"drop strip from the images.tagPrefixes rule", other.Source, img.Source, target)
+			}
+			byTarget[target] = img
+		}
+	}
+	return nil
 }
 
 // resolveDigest pins one source reference to a digest and reads its
@@ -325,7 +367,7 @@ func (e *Engine) regenerateArtifact(ctx context.Context, entry spec.Entry) (*spe
 	}
 	targets := make(map[string]string, len(e.global.Registries))
 	for _, reg := range e.global.Registries {
-		targets[reg.Name] = fmt.Sprintf("%s/%s:%s", reg.URL, artifactRepo(reg, entry), a.Version)
+		targets[reg.Name] = fmt.Sprintf("%s/%s:%s", reg.URL, artifactRepo(reg, entry), entry.PublishTag())
 	}
 	return &spec.ArtifactLock{Artifact: spec.LockArtifact{
 		Ref:       a.Ref,

@@ -30,7 +30,7 @@ type UpdateGroup struct {
 	// Target is the group target version: the lowest of the members'
 	// newest satisfying versions. Upstream publishes lockstep members
 	// near-simultaneously, so the bump holds until every member carries
-	// the tag.
+	// the tag. It is the version alone: members add their own tag prefix.
 	Target string `json:"target"`
 	// Members lists every entry in the group, including ones already at
 	// Target (their tracked images may still move).
@@ -46,11 +46,14 @@ type MemberPlan struct {
 	// Newest is the newest satisfying upstream version for this member
 	// alone (>= Current).
 	Newest string `json:"newest"`
-	// Target echoes the group target this member will move to.
+	// Target is the tag this member will move to: the group target behind
+	// the member's tag prefix.
 	Target string `json:"target"`
 	// TrackedImages reports cooldown picks for the entry's tracked
 	// images; entries appear even when the pick equals the current pin.
 	TrackedImages []TrackPlan `json:"trackedImages,omitempty"`
+	// prefix is the entry's tag prefix, part of Current, Newest and Target.
+	prefix string
 }
 
 // TrackPlan is one tracked image's cooldown pick.
@@ -63,6 +66,9 @@ type TrackPlan struct {
 	// TagOnly means the values pin is a bare tag (the chart splits
 	// repository from tag), so the pick splices just the tag.
 	TagOnly bool `json:"tagOnly,omitempty"`
+	// prefix is the tag prefix an images.tagPrefixes rule gives the
+	// current pin, part of Current and Selected.
+	prefix string
 }
 
 // Changed reports whether the pick moves the pin.
@@ -99,8 +105,8 @@ func (e *Engine) CheckUpdates(ctx context.Context, entries []spec.Entry) (*Updat
 		}
 		hasWork := false
 		for i := range members {
-			members[i].Target = target
-			if members[i].Current != target || anyTrackChanged(members[i].TrackedImages) {
+			members[i].Target = members[i].prefix + target
+			if members[i].Current != members[i].Target || anyTrackChanged(members[i].TrackedImages) {
 				hasWork = true
 			}
 		}
@@ -121,17 +127,19 @@ func anyTrackChanged(tracks []TrackPlan) bool {
 	return false
 }
 
-// groupTarget is the lowest of the members' newest satisfying versions.
+// groupTarget is the lowest of the members' newest satisfying versions,
+// without tag prefixes.
 func groupTarget(members []MemberPlan) (string, error) {
 	target := ""
 	var targetV *semver.Version
 	for _, m := range members {
-		v, err := semver.NewVersion(m.Newest)
+		newest := strings.TrimPrefix(m.Newest, m.prefix)
+		v, err := semver.NewVersion(newest)
 		if err != nil {
 			return "", fmt.Errorf("member %s newest %q: %w", m.Name, m.Newest, err)
 		}
 		if targetV == nil || v.LessThan(targetV) {
-			target, targetV = m.Newest, v
+			target, targetV = newest, v
 		}
 	}
 	return target, nil
@@ -145,6 +153,11 @@ func (e *Engine) checkEntry(ctx context.Context, entry spec.Entry) (MemberPlan, 
 		Kind:    entry.Kind,
 		Current: entry.Version(),
 		Newest:  entry.Version(),
+		prefix:  entry.TagPrefix(),
+	}
+	release, err := entry.Release()
+	if err != nil {
+		return MemberPlan{}, fmt.Errorf("%s: %w", entry.Name, err)
 	}
 	candidates, err := e.versionCandidates(ctx, entry)
 	if err != nil {
@@ -155,20 +168,21 @@ func (e *Engine) checkEntry(ctx context.Context, entry spec.Entry) (MemberPlan, 
 		// Artifact version picks soak like tracked tags: the newest tag
 		// old enough to have survived a yank window.
 		picked, err := e.cooldownPick(ctx, entry.Name, entry.Artifact.Artifact.Ref,
-			candidates, entry.VersionConstraint(), e.artifactCooldown(entry))
+			member.prefix, candidates, entry.VersionConstraint(), e.artifactCooldown(entry))
 		if err != nil {
 			return MemberPlan{}, fmt.Errorf("%s: %w", entry.Name, err)
 		}
-		if newerThan(picked, member.Current) {
+		if newerThan(strings.TrimPrefix(picked, member.prefix), release) {
 			member.Newest = picked
 		}
 	} else {
-		newest, ok, err := semverpick.Newest(member.Current, candidates, entry.VersionConstraint())
+		newest, ok, err := semverpick.Newest(release, semverpick.TrimPrefix(candidates, member.prefix),
+			entry.VersionConstraint())
 		if err != nil {
 			return MemberPlan{}, fmt.Errorf("%s: %w", entry.Name, err)
 		}
 		if ok {
-			member.Newest = newest
+			member.Newest = member.prefix + newest
 		}
 	}
 	if member.Newest != member.Current {
@@ -216,20 +230,26 @@ func (e *Engine) artifactCooldown(entry spec.Entry) int {
 }
 
 // cooldownPick walks candidates newest-first for the first tag older than
-// the cooldown, narrating skips.
-func (e *Engine) cooldownPick(ctx context.Context, entryName, repo string,
+// the cooldown, narrating skips. Only tags that carry prefix are
+// candidates, compared without it; the pick is the full tag.
+func (e *Engine) cooldownPick(ctx context.Context, entryName, repo, prefix string,
 	candidates []string, constraint string, cooldownDays int) (string, error) {
 	cooldown := time.Duration(cooldownDays) * 24 * time.Hour
 	pullRepo := e.rewrite(repo)
-	created := func(tag string) (time.Time, bool, error) {
-		ts, ok, err := e.reg.Created(ctx, pullRepo+":"+tag)
+	created := func(release string) (time.Time, bool, error) {
+		ts, ok, err := e.reg.Created(ctx, pullRepo+":"+prefix+release)
 		if err != nil {
 			return time.Time{}, false, err
 		}
 		return ts, ok, nil
 	}
-	onSkip := func(tag, reason string) {
-		e.notef(entryName, "check", "  skipping %s:%s (%s)", repo, tag, reason)
+	onSkip := func(release, reason string) {
+		e.notef(entryName, "check", "  skipping %s:%s%s (%s)", repo, prefix, release, reason)
 	}
-	return semverpick.CooldownPick(candidates, constraint, cooldown, e.now(), created, onSkip)
+	picked, err := semverpick.CooldownPick(semverpick.TrimPrefix(candidates, prefix),
+		constraint, cooldown, e.now(), created, onSkip)
+	if err != nil {
+		return "", err
+	}
+	return prefix + picked, nil
 }

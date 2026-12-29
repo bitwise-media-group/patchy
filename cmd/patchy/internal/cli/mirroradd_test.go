@@ -158,7 +158,7 @@ func TestScaffoldsSurviveTheStrictParser(t *testing.T) {
 
 	chartPath := filepath.Join(dir, "chart-manifest.yaml")
 	chartScaffold := scaffoldChartManifest("demo", "oci://reg.example.test/upstream", "demo",
-		"1.2.3", ">=1.2.3 <2.0.0", "grp")
+		"1.2.3", ">=1.2.3 <2.0.0", addSpec{lockstep: "grp"})
 	if err := os.WriteFile(chartPath, chartScaffold, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestScaffoldsSurviveTheStrictParser(t *testing.T) {
 
 	artifactPath := filepath.Join(dir, "artifact-manifest.yaml")
 	artifactScaffold := scaffoldArtifactManifest("bundle", "ghcr.example.test/org/bundle",
-		"1.2.3", ">=1.2.3 <2.0.0", "")
+		"1.2.3", ">=1.2.3 <2.0.0", addSpec{})
 	if err := os.WriteFile(artifactPath, artifactScaffold, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +301,60 @@ func addTestRegistry(t *testing.T) string {
 	pushChart(host + "/upstream/otel:1.3.0-rc.1") // pre-release: never auto-pinned
 	pushImage(host + "/org/thing:2.0.0")
 	pushImage(host + "/org/latest-only:latest")
+	pushImage(host + "/org/variants:9.0.0")
+	pushImage(host + "/org/variants:distroless-v1.40.1")
+	pushImage(host + "/org/variants:distroless-v1.40.2")
+	pushChart(host + "/upstream/prefixed:chart-1.4.0")
 	return host
+}
+
+// TestMirrorAddTagPrefixFromRegistry picks the newest version among the tags
+// that carry --tag-prefix, for an artifact and a chart.
+func TestMirrorAddTagPrefixFromRegistry(t *testing.T) {
+	host := addTestRegistry(t)
+	t.Chdir(t.TempDir())
+	writeMirrorStore(t)
+
+	t.Run("tag prefix on an image", func(t *testing.T) {
+		if _, err := execDev(t, "mirror", "add", "slim", "--url", fmt.Sprintf("oci://%s/org/variants", host),
+			"--tag-prefix", "distroless-", "--strip-tag-prefix"); err != nil {
+			t.Fatalf("add: %v", err)
+		}
+		am, err := spec.LoadArtifactManifest("artifacts/slim/manifest.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The plain 9.0.0 is another variant and must not be picked.
+		if a := am.Artifact; a.Version != "distroless-v1.40.2" || a.TagPrefix != "distroless-" ||
+			a.VersionConstraint != ">=1.40.2 <2.0.0" || !am.Publish.StripTagPrefix {
+			t.Errorf("manifest = %+v, publish %+v", a, am.Publish)
+		}
+		if _, err := execDev(t, "mirror", "validate", "slim", "--only", "lint"); err != nil {
+			t.Errorf("prefixed scaffold fails lint: %v", err)
+		}
+	})
+
+	t.Run("tag prefix on a chart", func(t *testing.T) {
+		if _, err := execDev(t, "mirror", "add", "--url", fmt.Sprintf("oci://%s/upstream/prefixed", host),
+			"--tag-prefix", "chart-", "--strip-tag-prefix"); err != nil {
+			t.Fatalf("add: %v", err)
+		}
+		cm, err := spec.LoadChartManifest("charts/prefixed/manifest.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c := cm.Chart; c.Version != "chart-1.4.0" || c.TagPrefix != "chart-" ||
+			c.VersionConstraint != ">=1.4.0 <2.0.0" || !cm.Publish.StripTagPrefix {
+			t.Errorf("manifest = %+v, publish %+v", c, cm.Publish)
+		}
+	})
+
+	t.Run("tag prefix nothing carries", func(t *testing.T) {
+		_, err := execDev(t, "mirror", "add", "--url", fmt.Sprintf("oci://%s/org/thing", host), "--tag-prefix", "slim-")
+		if err == nil || !strings.Contains(err.Error(), `no release tags with the prefix "slim-"`) {
+			t.Fatalf("error = %v, want the prefix named", err)
+		}
+	})
 }
 
 // TestMirrorAddDetectsFromRegistry drives the flag-free path a user hits

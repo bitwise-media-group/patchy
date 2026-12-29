@@ -28,6 +28,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/bitwise-media-group/patchy/internal/mirror/helmchart"
+	"github.com/bitwise-media-group/patchy/internal/mirror/ocireg"
 	"github.com/bitwise-media-group/patchy/internal/mirror/spec"
 )
 
@@ -132,9 +133,8 @@ func (f *fixture) read(rel string) string {
 	return string(raw)
 }
 
-// pushImage pushes a random image with a created timestamp, returning its
-// digest.
-func (f *fixture) pushImage(ref string, created time.Time) string {
+// randomImage builds a random image with a created timestamp.
+func (f *fixture) randomImage(created time.Time) v1.Image {
 	f.t.Helper()
 	img, err := random.Image(128, 1)
 	if err != nil {
@@ -150,10 +150,39 @@ func (f *fixture) pushImage(ref string, created time.Time) string {
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	return img
+}
+
+// pushImage pushes a random image with a created timestamp, returning its
+// digest.
+func (f *fixture) pushImage(ref string, created time.Time) string {
+	f.t.Helper()
+	img := f.randomImage(created)
 	if err := crane.Push(img, ref); err != nil {
 		f.t.Fatalf("push %s: %v", ref, err)
 	}
 	d, err := img.Digest()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return d.String()
+}
+
+// pushIndex pushes an image index with one random linux image per
+// architecture, returning the index digest.
+func (f *fixture) pushIndex(ref string, created time.Time, archs ...string) string {
+	f.t.Helper()
+	idx := mutate.IndexMediaType(empty.Index, types.OCIImageIndex)
+	for _, arch := range archs {
+		idx = mutate.AppendManifests(idx, mutate.IndexAddendum{
+			Add:      f.randomImage(created),
+			Platform: &v1.Platform{OS: "linux", Architecture: arch},
+		})
+	}
+	if err := ocireg.New(nil).WriteIndex(context.Background(), ref, idx); err != nil {
+		f.t.Fatalf("push %s: %v", ref, err)
+	}
+	d, err := idx.Digest()
 	if err != nil {
 		f.t.Fatal(err)
 	}

@@ -154,6 +154,49 @@ func (c *Client) ConfigMediaType(ctx context.Context, ref string) (string, error
 	return m.Config.MediaType, nil
 }
 
+// RunnableImage reports whether ref is a container image, as opposed to a
+// content artifact (a helm chart, a manifests bundle). An index has no
+// config of its own, so it counts as runnable when any manifest beneath it
+// is. Attestation manifests are left out: they carry an image config too,
+// but hold nothing to run.
+func (c *Client) RunnableImage(ctx context.Context, ref string) (bool, error) {
+	r, err := name.ParseReference(ref)
+	if err != nil {
+		return false, fmt.Errorf("parse %s: %w", ref, err)
+	}
+	raw, err := crane.Manifest(ref, c.options(ctx)...)
+	if err != nil {
+		return false, fmt.Errorf("fetch manifest of %s: %w", ref, err)
+	}
+	var m struct {
+		Config    v1.Descriptor   `json:"config"`
+		Manifests []v1.Descriptor `json:"manifests"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return false, fmt.Errorf("parse manifest of %s: %w", ref, err)
+	}
+	if m.Config.MediaType.IsConfig() {
+		return true, nil
+	}
+	for _, d := range m.Manifests {
+		if isAttestation(d) || (!d.MediaType.IsImage() && !d.MediaType.IsIndex()) {
+			continue
+		}
+		runnable, err := c.RunnableImage(ctx, r.Context().Digest(d.Digest.String()).String())
+		if err != nil || runnable {
+			return runnable, err
+		}
+	}
+	return false, nil
+}
+
+// isAttestation recognizes the attestation manifests buildkit adds to an
+// index next to the platform images.
+func isAttestation(d v1.Descriptor) bool {
+	return d.Annotations["vnd.docker.reference.type"] != "" ||
+		(d.Platform != nil && d.Platform.OS == "unknown")
+}
+
 // Tag adds tag to the manifest (or index) ref resolves to, in the same
 // repository, without re-uploading anything (crane tag). It moves an
 // existing tag, so callers check the tag is absent first.

@@ -186,6 +186,34 @@ func TestEngineArtifactScanPolicy(t *testing.T) {
 	}
 }
 
+// TestEngineArtifactScanMultiPlatform pins enabled: auto on an image index:
+// it is scanned, by the index digest the lock pins.
+func TestEngineArtifactScanMultiPlatform(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	digest := f.pushIndex(f.host+"/bundles/bundle:1.0.0", testNow.AddDate(0, -1, 0), "amd64", "arm64")
+	f.artifactManifest("example.test/bundles/bundle", "")
+	fake := &fakeScanner{name: "fake"}
+	eng := scanEngine(f, fake)
+	entry, err := eng.Entry("bundle")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.Upgrade(ctx, entry, ""); err != nil {
+		t.Fatalf("Upgrade: %v", err)
+	}
+	report, err := eng.Scan(ctx, entry)
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+	if len(fake.scanned) != 1 || !strings.HasSuffix(fake.scanned[0], "@"+digest) {
+		t.Errorf("scanned = %v, want the index %s", fake.scanned, digest)
+	}
+	if len(report.Scanned) != 1 {
+		t.Errorf("report.Scanned = %v", report.Scanned)
+	}
+}
+
 // artifactScanFixture upgrades a "bundle" artifact (a runnable image, or a
 // chart-shaped content artifact) under the given scan block and returns an
 // engine whose scanner reports findings.

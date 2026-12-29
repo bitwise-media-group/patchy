@@ -291,6 +291,86 @@ func TestConfigMediaTypeAndLayerBytes(t *testing.T) {
 	}
 }
 
+// TestRunnableImage pins what counts as a container image: a plain image or
+// an index holding one, but not a content artifact, nor an index whose only
+// image configs belong to attestations.
+func TestRunnableImage(t *testing.T) {
+	image := func() v1.Image {
+		img, err := random.Image(64, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	chart := mutate.ConfigMediaType(mutate.MediaType(empty.Image, types.OCIManifestSchema1),
+		"application/vnd.cncf.helm.config.v1+json")
+	ociImage := mutate.ConfigMediaType(mutate.MediaType(image(), types.OCIManifestSchema1), types.OCIConfigJSON)
+	index := func(mt types.MediaType, adds ...mutate.IndexAddendum) v1.ImageIndex {
+		return mutate.AppendManifests(mutate.IndexMediaType(empty.Index, mt), adds...)
+	}
+	platform := func(img v1.Image, os, arch string) mutate.IndexAddendum {
+		return mutate.IndexAddendum{Add: img, Platform: &v1.Platform{OS: os, Architecture: arch}}
+	}
+	annotated := mutate.IndexAddendum{
+		Add:         image(),
+		Annotations: map[string]string{"vnd.docker.reference.type": "attestation-manifest"},
+	}
+	multi := index(types.OCIImageIndex, platform(image(), "unknown", "unknown"),
+		platform(image(), "linux", "amd64"), platform(image(), "linux", "arm64"))
+
+	tests := []struct {
+		name string
+		img  v1.Image
+		idx  v1.ImageIndex
+		want bool
+	}{
+		{name: "docker image", img: image(), want: true},
+		{name: "oci image", img: ociImage, want: true},
+		{name: "content artifact", img: chart},
+		{name: "oci index", idx: multi, want: true},
+		{name: "docker manifest list", want: true,
+			idx: index(types.DockerManifestList, platform(image(), "linux", "amd64"))},
+		{name: "index without linux/amd64", want: true,
+			idx: index(types.OCIImageIndex, platform(image(), "linux", "arm64"))},
+		{name: "index without platforms", want: true,
+			idx: index(types.OCIImageIndex, mutate.IndexAddendum{Add: chart}, mutate.IndexAddendum{Add: image()})},
+		{name: "nested index", want: true,
+			idx: index(types.OCIImageIndex, mutate.IndexAddendum{Add: multi})},
+		{name: "index of content artifacts",
+			idx: index(types.OCIImageIndex, mutate.IndexAddendum{Add: chart})},
+		{name: "index of attestations only",
+			idx: index(types.OCIImageIndex, platform(image(), "unknown", "unknown"), annotated)},
+		{name: "empty index", idx: index(types.OCIImageIndex)},
+	}
+	host := newRegistry(t)
+	c := New(nil)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ref := host + "/app:" + strings.NewReplacer(" ", "-", "/", "-").Replace(tt.name)
+			var err error
+			if tt.idx != nil {
+				err = pushIndex(tt.idx, ref)
+			} else {
+				err = crane.Push(tt.img, ref)
+			}
+			if err != nil {
+				t.Fatalf("push: %v", err)
+			}
+			got, err := c.RunnableImage(context.Background(), ref)
+			if err != nil {
+				t.Fatalf("RunnableImage: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("RunnableImage = %v, want %v", got, tt.want)
+			}
+		})
+	}
+
+	if _, err := c.RunnableImage(context.Background(), host+"/app:missing"); err == nil {
+		t.Error("RunnableImage of a missing manifest: want error")
+	}
+}
+
 func TestWriteAndWriteIndex(t *testing.T) {
 	host := newRegistry(t)
 	ctx := context.Background()

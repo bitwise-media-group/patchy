@@ -100,6 +100,9 @@ turns off every scan, kubescape included.
 | Build image     | scan every platform image                                                           |
 | Build manifests | kubescape only. `failOn`, `ignoreUnfixed` and `allowlist` are rejected on the entry |
 
+A multi-platform artifact counts as a runnable image when any image in its index is one. Attestations in the index do
+not count.
+
 ## What blocks
 
 patchy maps every scanner's severities onto one scale: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `NEGLIGIBLE`, then

@@ -11,8 +11,9 @@ title: "What's new in Patchy 0.16.5" # x-release-please-version
 -->
 
 This release lets **`patchy mirror` follow tags with a prefix before the version**, such as `distroless-v1.40.2`, for
-charts, artifacts and chart images. You choose whether the mirror publishes them with or without the prefix. The full
-list of changes is in the [release notes](https://github.com/bitwise-media-group/patchy/releases) and the
+charts, artifacts and chart images. You choose whether the mirror publishes them with or without the prefix. It also
+**scans multi-platform artifacts by default**, which it used to skip. The full list of changes is in the
+[release notes](https://github.com/bitwise-media-group/patchy/releases) and the
 [changelog](https://github.com/bitwise-media-group/patchy/blob/main/CHANGELOG.md).
 
 ## Mirror image variants that put a prefix before the version
@@ -43,3 +44,13 @@ and so does the lock. The mirror publishes the full tag too, unless you set `str
 
 If stripping would make two different images claim one mirror tag, patchy reports it instead of letting them overwrite
 each other. See [Tags with a prefix](../supply-chain/mirror.md#tags-with-a-prefix).
+
+## Multi-platform artifacts are scanned by default
+
+A mirrored artifact with `scan.enabled: auto`, the default, was never scanned when its tag pointed at a multi-platform
+image. patchy printed `not a runnable image; skipping the vulnerability scan`, and `validate` passed. It now looks at
+the images inside the index and scans the artifact like any other image.
+
+**When you upgrade**, `patchy mirror validate` can report findings on these artifacts for the first time. Fix them, or
+accept them in the entry's allowlist. If you set `scan.enabled: true` only to work around this, you can remove it. See
+[Scanning and allowlists](../supply-chain/scanning.md#the-scan-block).

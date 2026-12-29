@@ -110,7 +110,7 @@ func disabledBy(policy spec.ScanPolicy) string {
 
 // scanRefs lists the digest-pinned references an entry's scan covers: a
 // chart's locked images, or the artifact itself (under enabled: auto, only
-// when it is a runnable image).
+// when it is a runnable image, single- or multi-platform).
 func (e *Engine) scanRefs(ctx context.Context, entry spec.Entry, policy spec.ScanPolicy) ([]string, error) {
 	if entry.Kind == spec.KindChart {
 		lock, err := spec.LoadImagesLock(entry.LockPath())
@@ -136,7 +136,7 @@ func (e *Engine) scanRefs(ctx context.Context, entry spec.Entry, policy spec.Sca
 	if !policy.Auto {
 		return []string{ref}, nil
 	}
-	runnable, err := e.runnableImage(ctx, ref)
+	runnable, err := e.reg.RunnableImage(ctx, ref)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", entry.Name, err)
 	}
@@ -145,21 +145,6 @@ func (e *Engine) scanRefs(ctx context.Context, entry spec.Entry, policy spec.Sca
 		return nil, nil
 	}
 	return []string{ref}, nil
-}
-
-// runnableImage reports whether ref is a container image (as opposed to a
-// content artifact like a manifests bundle).
-func (e *Engine) runnableImage(ctx context.Context, ref string) (bool, error) {
-	mt, err := e.reg.ConfigMediaType(ctx, ref)
-	if err != nil {
-		return false, err
-	}
-	switch mt {
-	case "application/vnd.oci.image.config.v1+json",
-		"application/vnd.docker.container.image.v1+json":
-		return true, nil
-	}
-	return false, nil
 }
 
 // scanImages fans every enabled scanner over every reference.

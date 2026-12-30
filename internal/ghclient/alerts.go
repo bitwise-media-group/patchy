@@ -44,8 +44,8 @@ func (c *Client) DismissAlert(ctx context.Context, repo Repo, number int, reason
 	if st, err := c.alertState(ctx, repo, number); err != nil || st != alertStateOpen {
 		return err
 	}
-	state := &github.CodeScanningAlertState{
-		State:            alertStateDismissed,
+	state := github.UpdateCodeScanningAlertRequest{
+		State:            new(alertStateDismissed),
 		DismissedReason:  new(reason),
 		DismissedComment: new(comment),
 	}
@@ -74,7 +74,7 @@ func (c *Client) OpenAlert(ctx context.Context, repo Repo, number int) error {
 	if st, err := c.alertState(ctx, repo, number); err != nil || st != alertStateDismissed {
 		return err
 	}
-	state := &github.CodeScanningAlertState{State: alertStateOpen}
+	state := github.UpdateCodeScanningAlertRequest{State: new(alertStateOpen)}
 	if _, _, err := c.gh.CodeScanning.UpdateAlert(ctx, repo.Owner, repo.Name, int64(number), state); err != nil {
 		if IsNotFound(err) {
 			return nil

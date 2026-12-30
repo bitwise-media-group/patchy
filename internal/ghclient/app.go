@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/bradleyfalzon/ghinstallation/v2"
-	"github.com/google/go-github/v93/github"
+	"github.com/google/go-github/v94/github"
 )
 
 // AppConfig configures GitHub App authentication.
@@ -183,11 +183,11 @@ func (a *App) ScopedToken(ctx context.Context, repo Repo, perms TokenPerms) (str
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	opts := &github.InstallationTokenOptions{Repositories: []string{repo.Name}}
+	body := github.CreateInstallationTokenRequest{Repositories: []string{repo.Name}}
 	if perms.Contents != "" {
-		opts.Permissions = &github.InstallationPermissions{Contents: new(perms.Contents)}
+		body.Permissions = &github.InstallationPermissions{Contents: new(perms.Contents)}
 	}
-	tok, _, err := a.gh.Apps.CreateInstallationToken(ctx, id, opts)
+	tok, _, err := a.gh.Apps.CreateInstallationToken(ctx, id, body)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("ghclient: scoped token for %s: %w", repo, err)
 	}

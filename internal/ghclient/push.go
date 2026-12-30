@@ -11,7 +11,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/google/go-github/v93/github"
+	"github.com/google/go-github/v94/github"
 )
 
 // CommitFile is one file created or modified by a BranchPush.

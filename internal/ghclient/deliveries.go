@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/go-github/v93/github"
+	"github.com/google/go-github/v94/github"
 )
 
 // deliveryPageCap bounds one Deliveries scan (100 entries per page). A
@@ -35,7 +35,7 @@ type Delivery struct {
 // visit for each attempt until visit returns false or the log is
 // exhausted. complete is false when the page cap ended the walk instead.
 func (a *App) Deliveries(ctx context.Context, visit func(Delivery) bool) (complete bool, err error) {
-	opts := &github.ListCursorOptions{PerPage: 100}
+	opts := &github.ListHookDeliveriesOptions{PerPage: 100}
 	for range deliveryPageCap {
 		ds, resp, err := a.gh.Apps.ListHookDeliveries(ctx, opts)
 		if err != nil {

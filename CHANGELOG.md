@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.16.5](https://github.com/bitwise-media-group/patchy/compare/v0.16.4...v0.16.5) (2026-12-30)
+
+
+### Features
+
+* **mirror:** support version tags with a prefix ([9b815a1](https://github.com/bitwise-media-group/patchy/commit/9b815a134aa8f797afd2b3becfd6256a3aef21d2)), refs [#914](https://github.com/bitwise-media-group/patchy/issues/914)
+
+
+### Bug Fixes
+
+* **deps:** update aws-sdk-go-v2 monorepo ([#901](https://github.com/bitwise-media-group/patchy/issues/901)) ([b981566](https://github.com/bitwise-media-group/patchy/commit/b981566a72d05556f60768cd084d8b9a1710d69e))
+* **deps:** update dependency jdx/mise to v2026.12.15 ([#893](https://github.com/bitwise-media-group/patchy/issues/893)) ([5c84fc5](https://github.com/bitwise-media-group/patchy/commit/5c84fc541e91268302af7b75d9e32071bd7a2fd9))
+* **deps:** update dependency jdx/mise to v2026.12.16 ([#906](https://github.com/bitwise-media-group/patchy/issues/906)) ([c8a180e](https://github.com/bitwise-media-group/patchy/commit/c8a180e458fcedcc41e465f0dfa44acdf6443537))
+* **deps:** update dependency jdx/mise to v2026.12.17 ([#909](https://github.com/bitwise-media-group/patchy/issues/909)) ([0c06caf](https://github.com/bitwise-media-group/patchy/commit/0c06cafec90d0a2e34b1aedfac1e19d1d777b22e))
+* **deps:** update dependency jdx/mise to v2026.12.18 ([#910](https://github.com/bitwise-media-group/patchy/issues/910)) ([ff278a1](https://github.com/bitwise-media-group/patchy/commit/ff278a18431e3f54f55191b622c36af0dbb7a477))
+* **deps:** update dependency jdx/mise to v2026.12.19 ([#913](https://github.com/bitwise-media-group/patchy/issues/913)) ([4ab134d](https://github.com/bitwise-media-group/patchy/commit/4ab134dad536f4539d9eaffb4f93bc85260ee8e1))
+* **deps:** update jdx/mise-action action to v5.7.0 ([#907](https://github.com/bitwise-media-group/patchy/issues/907)) ([6a55c94](https://github.com/bitwise-media-group/patchy/commit/6a55c94b4216af7d4f825aaae99fb0656e8ccbb0))
+* **deps:** update jdx/mise-action action to v5.7.1 ([#916](https://github.com/bitwise-media-group/patchy/issues/916)) ([4d440a4](https://github.com/bitwise-media-group/patchy/commit/4d440a47edcd16e75143cec5441b7f39dacee300))
+* **deps:** update module github.com/aws/smithy-go to v1.32.0 ([#894](https://github.com/bitwise-media-group/patchy/issues/894)) ([46ef0f5](https://github.com/bitwise-media-group/patchy/commit/46ef0f55b8b733854ff1bcf18ecfc3a29d5c5bb6))
+* **deps:** update module github.com/aws/smithy-go to v1.32.1 ([#905](https://github.com/bitwise-media-group/patchy/issues/905)) ([041dfb8](https://github.com/bitwise-media-group/patchy/commit/041dfb8c7d3e120e52410695a086648218c37461))
+* **deps:** update module github.com/google/go-github/v93 to v94 ([#904](https://github.com/bitwise-media-group/patchy/issues/904)) ([f3ca6c6](https://github.com/bitwise-media-group/patchy/commit/f3ca6c68d7a311ffc1058159db7950a4b9ec86d9))
+* **mirror:** scan multi-platform artifacts under scan.enabled auto ([40ea516](https://github.com/bitwise-media-group/patchy/commit/40ea51622e8f2b5ea31fa4f8c041fe14132e6e87)), refs [#915](https://github.com/bitwise-media-group/patchy/issues/915)
+
 ## [0.16.4](https://github.com/bitwise-media-group/patchy/compare/v0.16.3...v0.16.4) (2026-12-23)
 
 

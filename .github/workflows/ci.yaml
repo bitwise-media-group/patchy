@@ -27,3 +27,21 @@ permissions:
 jobs:
     ci:
         uses: bitwise-media-group/github-workflows/.github/workflows/ci.yaml@08836487d2ae5f92ae1d635ec0f43d2777577f5b # v9.0.0
+
+    # Hold the release PR back while the last release's What's new page is not
+    # frozen yet (whats-new.yaml), or the next release would be stamped onto
+    # it. ff-merge waits for every check on a pull request, so failing here is
+    # enough. It checks main, not the PR, whose copy release-please has already
+    # stamped with the next version. The freeze's own push to main makes
+    # release-please rewrite the PR, which runs this again.
+    whats-new:
+        if: github.event_name == 'pull_request' && github.head_ref == 'release-please--branches--main'
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  ref: main
+                  persist-credentials: false
+
+            - name: Check the last release's page is frozen
+              run: hack/whats-new-freeze.sh --check

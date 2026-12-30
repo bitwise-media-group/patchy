@@ -6,6 +6,7 @@
 # next one:
 #
 #   hack/whats-new-freeze.sh 0.15.0
+#   hack/whats-new-freeze.sh --check
 #
 # docs/whats-new/index.md is the current release's page; release-please
 # stamped its front matter (version, and the title that is its heading)
@@ -24,12 +25,23 @@
 # is still the untouched placeholder at release time, this changes nothing.
 #
 # The What's New workflow (.github/workflows/whats-new.yaml) runs this after
-# every release and opens the result as a pull request. It is idempotent: a
-# version already frozen is left alone. Run from the repository root.
+# every release and commits the result to main. It is idempotent: a version
+# already frozen is left alone. Run from the repository root.
+#
+# --check changes nothing. It fails when the last release (the version in
+# .release-please-manifest.json) still has its highlights on index.md, where
+# the next release would be stamped onto them. CI runs it against main for
+# every release PR (.github/workflows/ci.yaml).
 set -eu
 
-version=${1:?usage: whats-new-freeze.sh <version, e.g. 0.15.0>}
+version=${1:?usage: whats-new-freeze.sh <version, e.g. 0.15.0> | --check}
 repo=${GITHUB_REPOSITORY:-bitwise-media-group/patchy}
+
+check=
+if [ "$version" = --check ]; then
+  check=1
+  version=$(sed -n 's/^.*"\.":[[:space:]]*"\([^"]*\)".*$/\1/p' .release-please-manifest.json)
+fi
 
 if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
   echo "whats-new: $version is not a release version like 0.15.0" >&2
@@ -56,14 +68,26 @@ This is a maintenance release: dependency updates and fixes, with no new feature
 EOF
 }
 
+# The front matter's version names the page's release.
+current=$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
+  sub(/^version:[[:space:]]*/, "") { sub(/[[:space:]]*#.*$/, ""); gsub(/"/, ""); print; exit }' "$page")
+body=$(awk 'matter < 2 { if ($0 == "---") matter++; next } { print }' "$page" | sed '/./,$!d')
+
+if [ -n "$check" ]; then
+  if [ "$current" = "$version" ] && [ "$body" != "$(placeholder)" ]; then
+    echo "whats-new: $page still holds the highlights of $version, which is released." >&2
+    echo "whats-new: run the What's New workflow from the Actions tab with version $version before the next release." >&2
+    exit 1
+  fi
+  echo "whats-new: $page is ready for the release after $version"
+  exit 0
+fi
+
 if [ -f "$frozen" ]; then
   echo "whats-new: $frozen already exists; nothing to do"
   exit 0
 fi
 
-# The front matter's version names the page's release.
-current=$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
-  sub(/^version:[[:space:]]*/, "") { sub(/[[:space:]]*#.*$/, ""); gsub(/"/, ""); print; exit }' "$page")
 if [ "$current" != "$version" ]; then
   echo "whats-new: $page is for ${current:-(no front matter version)}, not $version; was it already frozen or edited?" >&2
   exit 1
@@ -72,7 +96,6 @@ fi
 # A release with nothing to highlight gets no page of its own: the
 # untouched placeholder stays as it is (the next release PR stamps it with
 # that release's version), so there is nothing to freeze or commit.
-body=$(awk 'matter < 2 { if ($0 == "---") matter++; next } { print }' "$page" | sed '/./,$!d')
 if [ "$body" = "$(placeholder)" ]; then
   echo "whats-new: $version had nothing to highlight; $page stays the placeholder"
   exit 0

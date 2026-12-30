@@ -409,12 +409,12 @@ a release PR. Keep every other version string, image paths included, off the mar
 - It lists the copy in the `zensical.toml` nav, newest first.
 - It resets `index.md` to a placeholder (a one-paragraph maintenance-release page) for the next patch version.
 
-The result arrives as a pull request ("docs: freeze What's new for `<version>`") labelled `auto-merge`, signed by the
-FF Merge App. Approve it before the next release PR merges, or that release would be stamped onto the frozen release's
-page. A release with nothing to highlight (fixes and Renovate updates) publishes the placeholder, stamped with its
-version, instead of relabelling the last release's highlights. It gets no versioned page: when the page is still the
-untouched placeholder at release time, the script changes nothing and no pull request opens. Detection is an exact
-match on the placeholder text the script writes, so leave that text as it is until you replace it.
+The FF Merge App commits the result straight to main ("docs: freeze What's new for `<version>`"), with no pull request
+to approve. Until it lands, the `whats-new` job in `ci.yaml` fails on the release PR, so the next release cannot be
+stamped onto the frozen release's page. A release with nothing to highlight (fixes and Renovate updates) publishes the
+placeholder, stamped with its version, instead of relabelling the last release's highlights. It gets no versioned page:
+when the page is still the untouched placeholder at release time, the script changes nothing and nothing is committed.
+Detection is an exact match on the placeholder text the script writes, so leave that text as it is until you replace it.
 
 **Before you edit `index.md`, compare its front matter `version` with `.release-please-manifest.json`:**
 
@@ -423,9 +423,9 @@ match on the placeholder text the script writes, so leave that text as it is unt
   patch), so set both front matter lines to match; the release PR corrects them either way.
 - **Equal to the manifest, and the page is still the placeholder:** the last release had nothing to highlight. Replace
   the placeholder with your highlights and set both front matter lines to the next version.
-- **Equal to the manifest, with highlights:** the freeze pull request has not merged. Merge it first. If there is none,
-  rerun the What's New workflow from the Actions tab with that version, or run `hack/whats-new-freeze.sh <version>`
-  locally and commit the result.
+- **Equal to the manifest, with highlights:** the page is not frozen yet. The release run freezes it once the release is
+  published, so wait for that and pull. If the run failed, run the What's New workflow from the Actions tab with that
+  version, or run `hack/whats-new-freeze.sh <version>` locally and commit the result.
 
 ## State machine (the heart of the system)
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.16.6](https://github.com/bitwise-media-group/patchy/compare/v0.16.5...v0.16.6) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** update aws-sdk-go-v2 monorepo ([#928](https://github.com/bitwise-media-group/patchy/issues/928)) ([a894b65](https://github.com/bitwise-media-group/patchy/commit/a894b65da268af8f3ba42ecdb7a780224d05597d))
+* **deps:** update aws-sdk-go-v2 monorepo ([#935](https://github.com/bitwise-media-group/patchy/issues/935)) ([a51fae1](https://github.com/bitwise-media-group/patchy/commit/a51fae1d18523beb869258fef54ed6cc8ed057ba))
+* **deps:** update dependency jdx/mise to v2026.12.20 ([#922](https://github.com/bitwise-media-group/patchy/issues/922)) ([d9c9fde](https://github.com/bitwise-media-group/patchy/commit/d9c9fde20b6267c0d03211d1640d84cd26101bd0))
+* **deps:** update dependency jdx/mise to v2026.12.21 ([#926](https://github.com/bitwise-media-group/patchy/issues/926)) ([577366b](https://github.com/bitwise-media-group/patchy/commit/577366b2ca9ac231377feedc6143a44d2d6c690c))
+* **deps:** update dependency jdx/mise to v2026.12.22 ([#939](https://github.com/bitwise-media-group/patchy/issues/939)) ([1a24f22](https://github.com/bitwise-media-group/patchy/commit/1a24f220cbb0999ac9f78afd80adf8da89e46022))
+* **deps:** update jdx/mise-action action to v5.8.0 ([#931](https://github.com/bitwise-media-group/patchy/issues/931)) ([85af4f4](https://github.com/bitwise-media-group/patchy/commit/85af4f4064187b76ce32b72ed0efcf961e11d860))
+* **deps:** update module charm.land/glamour/v2 to v2.2.0 ([#934](https://github.com/bitwise-media-group/patchy/issues/934)) ([52a89ae](https://github.com/bitwise-media-group/patchy/commit/52a89aee6f95b47c727196a336e4da2db7e01b9f))
+* **deps:** update module charm.land/glamour/v2 to v2.3.0 ([#936](https://github.com/bitwise-media-group/patchy/issues/936)) ([22eecf9](https://github.com/bitwise-media-group/patchy/commit/22eecf92090cb89f432f67c6c96227dace63c08d))
+* **deps:** update module charm.land/lipgloss/v2 to v2.1.2 ([#933](https://github.com/bitwise-media-group/patchy/issues/933)) ([088fb5a](https://github.com/bitwise-media-group/patchy/commit/088fb5ad9c158781bf31fd6ba0dbae60eb2e508f))
+* **deps:** update module github.com/aws/smithy-go to v1.33.0 ([#924](https://github.com/bitwise-media-group/patchy/issues/924)) ([faaf656](https://github.com/bitwise-media-group/patchy/commit/faaf656c06dfc05dc73a645f9027527921ecf6ea))
+* **deps:** update module github.com/aws/smithy-go to v1.33.1 ([#930](https://github.com/bitwise-media-group/patchy/issues/930)) ([d5b1f7a](https://github.com/bitwise-media-group/patchy/commit/d5b1f7a31017feab7de4b5eacaa829eb34ab5c36))
+* **mirror:** print why an entry failed to stderr ([8c8fbbc](https://github.com/bitwise-media-group/patchy/commit/8c8fbbcaeba2d308a37dfe69ad967d2bdc904814))
+
 ## [0.16.5](https://github.com/bitwise-media-group/patchy/compare/v0.16.4...v0.16.5) (2026-12-30)
 
 

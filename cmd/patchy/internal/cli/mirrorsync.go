@@ -76,6 +76,7 @@ func newMirrorSyncCmd(opts *Options, f *mirrorFlags) *cobra.Command {
 				res, err := eng.Sync(cmd.Context(), entry, mirror.SyncOptions{DryRun: dryRun, Registries: registries})
 				if err != nil {
 					failed++
+					noteEntryFailure(opts.ErrOut, entry.Name, err)
 					results = append(results, mirror.SyncResult{Name: entry.Name, Kind: entry.Kind, Err: err.Error()})
 					if !all {
 						break

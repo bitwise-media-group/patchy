@@ -98,7 +98,7 @@ func newMirrorUpgradeCmd(opts *Options, f *mirrorFlags) *cobra.Command {
 					return eng.Upgrade(cmd.Context(), entry, targets[entry.Name])
 				}
 			}
-			results, failed := runUpgrades(entries, all, upgrade)
+			results, failed := runUpgrades(opts.ErrOut, entries, all, upgrade)
 			if err := renderUpgradeResults(opts, results, format); err != nil {
 				return err
 			}
@@ -144,8 +144,9 @@ func upgradeTargets(cmd *cobra.Command, eng *mirror.Engine, entries []spec.Entry
 }
 
 // runUpgrades converges every entry, attempting all of them under --all
-// and collecting per-entry failures instead of stopping.
-func runUpgrades(entries []spec.Entry, all bool,
+// and collecting per-entry failures instead of stopping. Each failure's reason
+// also goes to errOut as it happens.
+func runUpgrades(errOut io.Writer, entries []spec.Entry, all bool,
 	upgrade func(spec.Entry) (*mirror.UpgradeResult, error)) ([]mirror.UpgradeResult, int) {
 	var results []mirror.UpgradeResult
 	failed := 0
@@ -153,6 +154,7 @@ func runUpgrades(entries []spec.Entry, all bool,
 		res, err := upgrade(entry)
 		if err != nil {
 			failed++
+			noteEntryFailure(errOut, entry.Name, err)
 			results = append(results, mirror.UpgradeResult{
 				Name: entry.Name, Kind: entry.Kind,
 				From: entry.Version(), To: entry.Version(),

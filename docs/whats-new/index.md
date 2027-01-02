@@ -12,3 +12,14 @@ title: "What's new in Patchy 0.16.6" # x-release-please-version
 
 This is a maintenance release: dependency updates and fixes, with no new features. The
 [changelog](https://github.com/bitwise-media-group/patchy/blob/main/CHANGELOG.md) lists every change.
+
+## See why a mirror entry failed in CI logs
+
+`patchy mirror upgrade`, `sync` and `validate` now print the reason an entry failed to stderr. Before, stderr said only
+`1 entry failed to upgrade`, and the reason was in the results on stdout. Tools that report just stderr, such as
+Renovate's artifact errors, now show the cause:
+
+```text
+patchy: error: [kyverno] pinned version 4.0.0 does not satisfy versionConstraint ">=3.8.0 <4.0.0"
+error: 1 entry failed to upgrade
+```

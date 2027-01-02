@@ -73,6 +73,7 @@ func newMirrorValidateCmd(opts *Options, f *mirrorFlags) *cobra.Command {
 				res, err := eng.Validate(cmd.Context(), entry, only)
 				if err != nil {
 					failed++
+					noteEntryFailure(opts.ErrOut, entry.Name, err)
 					results = append(results, mirror.ValidateResult{
 						Name: entry.Name, Kind: entry.Kind, Err: err.Error(),
 					})

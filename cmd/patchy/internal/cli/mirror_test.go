@@ -101,6 +101,59 @@ func TestMirrorSelectionValidation(t *testing.T) {
 	}
 }
 
+// TestMirrorEntryFailureReason pins that an entry's failure reason reaches
+// stderr as well as the rendered results: callers such as Renovate report only
+// stderr, where the returned error is just a count.
+func TestMirrorEntryFailureReason(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			"upgrade", []string{"mirror", "upgrade", "--pinned", "demo"},
+			`pinned version 1.0.0 does not satisfy versionConstraint ">=2.0.0"`,
+		},
+		{"sync", []string{"mirror", "sync", "demo"}, "images.lock.yaml"},
+		{"validate", []string{"mirror", "validate", "demo", "--only", "scan"}, "images.lock.yaml"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			writeMirrorStore(t)
+			manifest := filepath.Join("charts", "demo", "manifest.yaml")
+			raw, err := os.ReadFile(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pinned := strings.Replace(string(raw), `version: "1.0.0"`,
+				"version: \"1.0.0\"\n  versionConstraint: \">=2.0.0\"", 1)
+			if err := os.WriteFile(manifest, []byte(pinned), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+			root := NewRoot(&Options{Out: out, ErrOut: errOut, Output: "table", NoColor: true})
+			root.SetOut(out)
+			root.SetErr(errOut)
+			root.SetArgs(tt.args)
+			if err := root.ExecuteContext(t.Context()); err == nil {
+				t.Fatalf("%v succeeded, want a failure", tt.args)
+			}
+			for stream, got := range map[string]string{"stdout": out.String(), "stderr": errOut.String()} {
+				if !strings.Contains(got, tt.want) {
+					t.Errorf("%s lacks %q:\n%s", stream, tt.want, got)
+				}
+			}
+			// The entry is named once, not repeated from the engine's error.
+			if got := errOut.String(); !strings.Contains(got, "patchy: error: [demo] ") ||
+				strings.Contains(got, "[demo] demo: ") {
+				t.Errorf("stderr entry prefix:\n%s", got)
+			}
+		})
+	}
+}
+
 func TestMirrorValidateLintOnly(t *testing.T) {
 	// Lint is the one stage that runs without registries, so it can
 	// exercise the full command path end-to-end.

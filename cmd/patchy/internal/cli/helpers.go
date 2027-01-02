@@ -105,3 +105,11 @@ func runName(finding, kind string, attempt int32) string {
 func notef(w io.Writer, format string, args ...any) {
 	_, _ = fmt.Fprintf(w, format, args...)
 }
+
+// noteEntryFailure reports why one mirror entry failed. The rendered results
+// carry the reason on stdout and the returned error only counts failures, so a
+// caller that keeps just stderr (Renovate's artifact error) would never see it.
+func noteEntryFailure(w io.Writer, entry string, err error) {
+	// Engine errors often lead with the entry's name already.
+	notef(w, "patchy: error: [%s] %s\n", entry, strings.TrimPrefix(err.Error(), entry+": "))
+}
